@@ -534,3 +534,21 @@ def test_tare_refused_when_the_bin_is_offline(client, db, staff, lab, bin_node):
     db.commit()
     r = client.post("/api/reusable/tare", headers=auth_headers(client, staff.email), json={"lab_id": lab.id})
     assert r.status_code == 409 and "offline" in r.json()["detail"]
+
+
+def test_staff_remove_item_keeps_history_and_frees_the_tag(client, db, staff, alice, arduino):
+    assert client.post(f"/api/reusable/assets/{arduino.id}/remove",
+                       headers=auth_headers(client, alice.email)).status_code == 403
+    uid = arduino.nfc_uid
+    r = client.post(f"/api/reusable/assets/{arduino.id}/remove", headers=auth_headers(client, staff.email))
+    assert r.status_code == 200 and r.json()["status"] == "RETIRED"
+    db.refresh(arduino)
+    assert arduino.nfc_uid is None and arduino.bin_item is False     # the row stays (never deleted)
+    assert db.get(Asset, arduino.id) is not None and uid
+
+
+def test_checked_out_item_cannot_be_removed(client, db, staff, arduino):
+    arduino.status = AssetStatus.CHECKED_OUT
+    db.commit()
+    r = client.post(f"/api/reusable/assets/{arduino.id}/remove", headers=auth_headers(client, staff.email))
+    assert r.status_code == 409

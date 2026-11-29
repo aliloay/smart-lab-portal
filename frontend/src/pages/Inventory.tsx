@@ -11,7 +11,7 @@
  * defaults.
  */
 import { FormEvent, useCallback, useEffect, useState } from 'react'
-import { Boxes, Nfc, Package, Plus, Scale } from 'lucide-react'
+import { Boxes, Nfc, Package, Plus, Scale, Trash2 } from 'lucide-react'
 import { Asset, BinCalibration, BinItem, DeviceCommand, InventoryBin, InventoryTx, Lab, User, api } from '../lib/api'
 import { fmtDateTime, relative } from '../lib/time'
 import { useLiveMessages } from '../lib/live'
@@ -615,6 +615,12 @@ function BinItemList() {
     await api.setItemMass(a.id, g).catch(e => window.alert(e.message))
     load()
   }
+  // Remove (owner 2026-11-29): RETIRED, off the list, tag freed; the item's history stays (nothing is deleted).
+  async function remove(a: Asset) {
+    if (!window.confirm(`Remove ${a.asset_tag} (${a.name}) from the smart bin? Its history is kept and its NFC tag is freed.`)) return
+    await api.removeBinItem(a.id).catch(e => window.alert(e.message))
+    load()
+  }
   // Only what is kept in the smart bin - not fixed lab equipment.
   const load = useCallback(() => {
     api.assets().then(a => setAssets(a.filter(x => x.bin_item || x.nfc_uid))).catch(() => setAssets([]))
@@ -643,6 +649,8 @@ function BinItemList() {
                   onClick={() => setMass(a)}>
                   {a.unit_mass_g != null ? `${a.unit_mass_g.toFixed(1)} g` : <span className="text-slate-500">learn on return</span>}</button>
                 <button className="btn-ghost btn-sm" onClick={() => setEditing(a)}>{a.nfc_uid ? 'Change tag' : 'Assign tag'}</button>
+                <button className="btn-ghost btn-sm text-bad-soft" title="Take this item out of the smart bin (history kept)"
+                  onClick={() => remove(a)}><Trash2 size={14} /></button>
               </div>))}
           </div>}
       <Drawer open={!!editing} onClose={() => setEditing(null)} title="NFC tag" subtitle={editing?.asset_tag}>

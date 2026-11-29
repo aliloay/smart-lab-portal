@@ -1762,6 +1762,8 @@ export const api = {
   setItemMass: (assetId: number, unit_mass_g: number | null) =>
     request<{ asset_id: number; unit_mass_g: number | null }>(
       `/reusable/assets/${assetId}/mass`, { method: 'PUT', body: JSON.stringify({ unit_mass_g }) }),
+  removeBinItem: (assetId: number) =>
+    post<{ asset_id: number; asset_tag: string; status: string }>(`/reusable/assets/${assetId}/remove`, {}),
   tareReusableBin: (labId: number) =>
     post<DeviceCommand & { message: string }>('/reusable/tare', { lab_id: labId }),
   lastUnknownTag: () => request<{ nfc_uid: string; device_uid: string; at: string } | null>('/reusable/last-unknown'),

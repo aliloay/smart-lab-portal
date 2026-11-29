@@ -415,6 +415,23 @@ def assign_tag(asset_id: int, req: AssignTag, db: Session = Depends(get_db),
     return {"asset_id": a.id, "asset_tag": a.asset_tag, "nfc_uid": a.nfc_uid}
 
 
+@router.post("/assets/{asset_id}/remove")
+def remove_from_bin(asset_id: int, db: Session = Depends(get_db), staff: User = Depends(require_staff)):
+    """Take an item out of the smart bin for good (owner 2026-11-29: "delete item"). Never a row delete: the item
+    and its whole checkout history stay; it is RETIRED, leaves the bin list, and its NFC tag is freed for reuse."""
+    a = db.get(Asset, asset_id, with_for_update=True)
+    if a is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found")
+    if a.status == AssetStatus.CHECKED_OUT:
+        raise HTTPException(status.HTTP_409_CONFLICT, "The item is checked out - record its return first.")
+    old_uid = a.nfc_uid
+    a.status, a.bin_item, a.nfc_uid = AssetStatus.RETIRED, False, None
+    db.add(AuditLog(actor_user_id=staff.id, action="BIN_ITEM_REMOVED", entity_type="asset",
+                    entity_id=str(a.id), detail={"asset_tag": a.asset_tag, "freed_nfc_uid": old_uid}))
+    db.commit()
+    return {"asset_id": a.id, "asset_tag": a.asset_tag, "status": a.status.value}
+
+
 # ------------------------------------------------------------ bin node ---
 class ScanReport(BaseModel):
     device_uid: str = Field(max_length=64)
