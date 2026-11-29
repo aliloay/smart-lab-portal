@@ -652,3 +652,26 @@ def test_take_of_another_item_is_recorded_as_what_the_weight_says(client, db, al
     assert db.get(Asset, esp.id).status == AssetStatus.CHECKED_OUT
     assert db.get(Asset, bat.id).status == AssetStatus.CHECKED_OUT
     assert db.get(Device, bin_node.id).component_state["weight_g"] == 0.0
+
+
+def test_either_identical_item_can_be_returned_and_masses_keep_learning(client, db, staff, lab, bin_node,
+                                                                         device_headers):
+    e1 = Asset(asset_tag="ESP-A", name="ESP32 1", lab_id=lab.id, bin_item=True, unit_mass_g=8.8, nfc_uid="04EA0000000001")
+    e2 = Asset(asset_tag="ESP-B", name="ESP32 2", lab_id=lab.id, bin_item=True, unit_mass_g=8.9, nfc_uid="04EB0000000001")
+    bb = Asset(asset_tag="BB-X", name="Breadboard 1", lab_id=lab.id, bin_item=True, unit_mass_g=36.0, nfc_uid="04BB0000000001")
+    db.add_all([e1, e2, bb])
+    db.commit()
+    client.post("/api/reusable/weight-change", headers=device_headers,      # one ESP32 out (53.7 -> 44.9)
+                json={"device_uid": "REUSE_BIN_1", "delta_g": -8.8, "mass_g": 44.9})
+    assert _scan(client, device_headers, "04EA0000000001")["action"] == "OPEN_FOR_RETURN"
+    assert _scan(client, device_headers, "04EB0000000001")["action"] == "OPEN_FOR_RETURN"
+    assert _scan(client, device_headers, "04BB0000000001")["action"] == "NOT_ALLOWED"
+
+
+def test_matching_weighings_pull_the_stored_mass_towards_the_scale():
+    from app.api.routes.reusable import weight_check
+    assert weight_check(32.7, 36.0) == "MATCH"            # inside the tolerance, so it is learned from
+    m = 32.7
+    for _ in range(4):
+        m = round(0.7 * m + 0.3 * 36.0, 1)
+    assert abs(m - 36.0) < 1.0

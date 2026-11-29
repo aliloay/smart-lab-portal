@@ -97,6 +97,10 @@ def _weight(db: Session, a: Asset, device: Device, tx: AssetTransaction,
     tx.weight_check = verdict
     if verdict == "LEARNED":
         a.unit_mass_g = round(observed_g, 1)
+    elif verdict == "MATCH" and observed_g is not None and a.unit_mass_g is not None:
+        # 2026-11-29 (owner): keep learning - each matching weighing pulls the stored mass 30 % towards what the
+        # scale saw, so a rough first value (e.g. 32.7 g for a 36 g breadboard) corrects itself in a few uses.
+        a.unit_mass_g = round(0.7 * a.unit_mass_g + 0.3 * observed_g, 1)
     elif verdict == "MISMATCH":
         exp = f"{a.unit_mass_g:.0f} g" if a.unit_mass_g else "the item's mass"
         detail = (f"{a.asset_tag} ({a.name}): {'return' if what == 'RETURN' else 'checkout'} - the bin "
@@ -209,6 +213,24 @@ def out_by_weight(db: Session, lab_id: int) -> tuple[Optional[float], float, lis
     if abs(w) <= TOLERANCE_G:                         # empty scale: everything recorded inside is out
         return w, expected, list(inside)
     return w, expected, best_subset(known, missing)   # fewest items that explain the gap
+
+
+def could_be_out(db: Session, a: Asset) -> bool:
+    """True if the bin's weight allows that THIS item is out (owner 2026-11-29: with two ESP32s of 8.8 / 8.9 g either
+    tag must be accepted, not only the one the best match happened to pick)."""
+    w, expected, gone = out_by_weight(db, a.lab_id)
+    if a in gone:
+        return True
+    if w is None or a.unit_mass_g is None or not gone:
+        return False
+    missing = expected - w
+    rest = missing - a.unit_mass_g
+    tol = max(TOLERANCE_G, 0.05 * missing)
+    if abs(rest) <= tol:
+        return True
+    others = db.scalars(select(Asset).where(Asset.lab_id == a.lab_id, Asset.bin_item.is_(True), Asset.id != a.id,
+                                            Asset.status == AssetStatus.AVAILABLE)).all()
+    return rest > 0 and bool(best_subset(others, rest))
 
 
 def _swapped_for(db: Session, a: Asset) -> Optional[Asset]:
@@ -634,7 +656,7 @@ def _scan_impl(req: ScanReport, db: Session = Depends(get_db),
         db.commit()
         return {"action": "OPEN_FOR_RETURN", "asset_tag": a.asset_tag, "asset_name": a.name,
                 "lcd1": a.asset_tag[:16], "lcd2": "ADDING TO BIN"}
-    if a.status == AssetStatus.AVAILABLE and a in out_by_weight(db, a.lab_id)[2]:
+    if a.status == AssetStatus.AVAILABLE and could_be_out(db, a):
         db.commit()                                   # out by weight (taken by hand): it may go back in
         return {"action": "OPEN_FOR_RETURN", "asset_tag": a.asset_tag, "asset_name": a.name,
                 "lcd1": a.asset_tag[:16], "lcd2": "RETURNING..."}
