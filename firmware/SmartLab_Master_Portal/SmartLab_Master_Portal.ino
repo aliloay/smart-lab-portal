@@ -1108,12 +1108,16 @@ void printDoorStatus() {
 // power cycle brought it back. Try: put the PN532 into PowerDown (analog front end off) just before the relock, let
 // the spike pass, then wake and re-init it. Unlock is untouched (no delay on entry). The log line says whether the
 // reader survived each relock, so the workaround can be judged from data. Real fix: 1N4007 across the lock.
+// 2026-11-29 (owner, bench): OFF. 1N4007 now fitted across the lock. With the guard on, the reader never came back
+// from PowerDown after a relock (log: "SILENT after relock (ok 0 ...)", every relock, also with the diode and 470 uF
+// at the reader and at the buck), while denials (buzzer surge) never froze it. Suspect: the PowerDown/I2C wake itself.
+constexpr bool     RELOCK_GUARD_ENABLED = false;
 constexpr uint32_t RELOCK_QUIET_MS = 250;
 uint32_t relockGuardOk = 0, relockGuardFail = 0;
 
 void setRelay(bool unlock) {
   if (relayEverDriven && relayUnlocked == unlock) return;   // already there - do nothing
-  bool guard = !unlock && relayEverDriven && relayUnlocked && !rfidLinkDown;
+  bool guard = RELOCK_GUARD_ENABLED && !unlock && relayEverDriven && relayUnlocked && !rfidLinkDown;
   if (guard) {
     uint8_t powerDown[] = {0x16, 0x80};    // PN532 PowerDown, wake-up source: I2C
     nfc.sendCommandCheckAck(powerDown, sizeof(powerDown), 50);
@@ -1814,7 +1818,7 @@ void sendHeartbeat() {
   String body = String("{\"device_uid\":\"") + DEVICE_ID +
                 "\",\"lab_id\":\"" + LAB_ID +
                 "\",\"ip_address\":\"" + WiFi.localIP().toString() +
-                "\",\"firmware_version\":\"portal-1.2\"" +
+                "\",\"firmware_version\":\"portal-1.3\"" +
                 ",\"door_closed\":" + (doorClosed ? "true" : "false") +
                 // Per-component health for the admin view. The LCD is not
                 // here: its bus has no return line, so a dead display
