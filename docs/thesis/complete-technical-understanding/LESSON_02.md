@@ -42,7 +42,7 @@ It is plain HTTP on the lab network. The key proves which device speaks, but it 
 - Set the buck before connecting the board.
 - The lock uses the relay's NO contact: no power, door stays locked.
 - Measured: 12.03 to 11.95 V during an unlock. **Not measured:** branch currents, lock current, bucks under load.
-- The 1N4007 across the lock coil takes the voltage spike when it switches off. **Fitted 29 Nov 2026** (stripe on the lock's +). Bench, Master portal-1.3: 14 granted unlock/relock cycles + 4 denials, 0 reader or fingerprint failures, 0 resets (serial log). 470 µF also at the reader's VCC and at the buck's 5 V.
+- The 1N4007 across the lock coil takes the voltage spike when it switches off. **Fitted 29 Nov 2026** (stripe on the lock's +). Bench, Master portal-1.3: 22 granted unlock/relock cycles + 4 denials, 26/26 card reads, 0 reader or fingerprint failures, 0 resets (serial log). 470 µF also at the reader's VCC and at the buck's 5 V.
 - Lesson from that day: the reader froze at every relock because of a 21 Nov firmware workaround (the reader was put to sleep before the relock and never woke up), not because of the spike. portal-1.3 turns it off. And: check the meter leads (red in VΩmA, black in COM) before trusting a diode test.
 
 ## 6. When something fails
