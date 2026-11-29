@@ -169,6 +169,28 @@ def _never_in_bin(db: Session, a: Asset) -> bool:
                                                AuditLog.entity_id == str(a.id)).limit(1)) is None
 
 
+def best_subset(items: list, grams: float, max_k: int = 4) -> list:
+    """Fewest items whose learned masses add up to `grams` (within the scale's tolerance); [] if none fits."""
+    from itertools import combinations
+    known = [a for a in items if a.unit_mass_g is not None]
+    tol = max(TOLERANCE_G, 0.05 * grams)
+    for k in range(1, min(len(known), max_k) + 1):
+        best, best_err = [], None
+        for combo in combinations(known, k):
+            err = abs(sum(a.unit_mass_g for a in combo) - grams)
+            if err <= tol and (best_err is None or err < best_err):
+                best, best_err = list(combo), err
+        if best:
+            return best
+    return []
+
+
+def _set_weight(device: Device, grams: Optional[float]) -> None:
+    """The bin's latest settled total, kept for the live reconcile view (owner 2026-11-29: instant updates)."""
+    if grams is not None:
+        device.component_state = {**(device.component_state or {}), "weight_g": round(grams, 1)}
+
+
 def out_by_weight(db: Session, lab_id: int) -> tuple[Optional[float], float, list[Asset]]:
     """Items the bin's weight says are NOT inside although the records say they are (owner 2026-11-29: taken out by
     hand). Returns (weight now, recorded weight, items). Empty bin = every recorded item is out; otherwise the set of
@@ -186,17 +208,7 @@ def out_by_weight(db: Session, lab_id: int) -> tuple[Optional[float], float, lis
         return w, expected, []
     if abs(w) <= TOLERANCE_G:                         # empty scale: everything recorded inside is out
         return w, expected, list(inside)
-    tol = max(TOLERANCE_G, 0.05 * missing)
-    best, best_err = [], None
-    from itertools import combinations
-    for k in range(1, min(len(known), 4) + 1):        # up to 4 items out at once; small bins only
-        for combo in combinations(known, k):
-            err = abs(sum(a.unit_mass_g for a in combo) - missing)
-            if err <= tol and (best_err is None or err < best_err):
-                best, best_err = list(combo), err
-        if best:
-            break                                     # fewest items that explain the gap
-    return w, expected, best
+    return w, expected, best_subset(known, missing)   # fewest items that explain the gap
 
 
 def _swapped_for(db: Session, a: Asset) -> Optional[Asset]:
@@ -705,6 +717,7 @@ def _complete_impl(req: CompleteReport, db: Session = Depends(get_db),
         notify(db, staff_ids(db), "BIN_RETURN", f"Smart bin: {scanned.name} returned for {a.name}",
                body=note, link="/admin/equipment?tab=reusables")
     returned = scanned
+    _set_weight(device, req.mass_after_g)
     if not req.lid_opened:
         return {"recorded": False, "lcd1": "LID DID NOT OPEN", "lcd2": "CALL STAFF"}
     holder = a.holder_id
@@ -790,6 +803,22 @@ def _checkout_complete_impl(req: CheckoutCompleteReport, db: Session = Depends(g
     k = len(chosen)
     if k > 1 and taken is not None and a.unit_mass_g:
         k = max(1, min(k, round(taken / a.unit_mass_g)))
+    _set_weight(device, req.mass_after_g)
+    # 2026-11-29 (owner): asked for one thing, took another (or several)? If the grams that came out do not fit the
+    # chosen item(s) but fit other item(s) in the bin, record what the WEIGHT says was taken, against this person.
+    swapped_note = ""
+    if taken is not None and taken >= MIN_ITEM_G:
+        fits_chosen = all(x.unit_mass_g is None for x in chosen[:k]) or \
+            weight_check(sum(x.unit_mass_g or 0 for x in chosen[:k]), taken) == "MATCH"
+        if not fits_chosen:
+            pool = db.scalars(select(Asset).where(Asset.lab_id == a.lab_id, Asset.bin_item.is_(True),
+                                                  Asset.status == AssetStatus.AVAILABLE)).all()
+            actual = best_subset(pool, taken)
+            if actual:
+                asked = ", ".join(x.name for x in chosen[:k])
+                got = ", ".join(f"{x.name} ({x.unit_mass_g:.0f} g)" for x in actual)
+                swapped_note = f"Asked for {asked}, but {taken:.1f} g came out = {got}."
+                chosen, k = actual, len(actual)
     picked = len(args.get("asset_ids") or [a.id])
     verdict = "NO_SCALE"
     for x in chosen[:k]:
@@ -798,9 +827,27 @@ def _checkout_complete_impl(req: CheckoutCompleteReport, db: Session = Depends(g
         v = _weight(db, x, device, tx, None if taken is None else taken / k, "CHECKOUT")
         verdict = "MISMATCH" if v == "MISMATCH" else v
     who = db.get(User, user_id)
+    if swapped_note:
+        taken_names = ", ".join(x.name for x in chosen[:k])
+        detail = (f"{swapped_note} Recorded: {who.full_name if who else 'user ' + str(user_id)} took {taken_names} "
+                  f"at {now.astimezone().strftime('%H:%M')}.")
+        db.add(Alert(lab_id=a.lab_id, device_id=device.id, severity=AlertSeverity.WARNING,
+                     title=f"Smart bin: other item taken than requested"[:128], detail=detail))
+        db.add(AuditLog(actor_user_id=user_id, action="BIN_TAKE_OTHER_ITEM", entity_type="device",
+                        entity_id=str(device.id), detail={"command_id": c.id, "taken_g": round(taken, 1),
+                                                          "asked": args.get("asset_ids") or [a.id],
+                                                          "recorded": [x.id for x in chosen[:k]]}))
+        notify(db, staff_ids(db), "SECURITY_EVENT", "Smart bin: other item taken than requested", body=detail,
+               link="/admin/equipment?tab=reusables", severity="warning")
+        notify(db, [user_id], "BIN_CHECKOUT", f"Recorded: {taken_names}",
+               body=f"{swapped_note} It is recorded as taken by you. Scan its tag at the bin to return it.",
+               link=f"/labs/{a.lab_id}", severity="warning")
+        a = chosen[0]
+        verdict = "MATCH"
     log_event(db, EventType.ASSET_CHECKOUT, lab_id=a.lab_id, user_id=user_id,
               message=f"{a.name} taken from the smart bin"
-                      + (" - weight does not match" if verdict == "MISMATCH" else ""))
+                      + (" - weight does not match" if verdict == "MISMATCH" else "")
+                      + (f" ({swapped_note})" if swapped_note else ""))
     c.status, c.step, c.completed_at = "DONE", "WEIGHT_CONFIRMED", now
     kind = kind_name(a.name)
     c.message = (f"{k} of {picked} {kind.lower()}s taken" if picked > 1 else f"{kind} taken")         + (f" (-{taken:.1f} g)" if taken is not None else "")

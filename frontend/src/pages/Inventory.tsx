@@ -551,7 +551,7 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
   useEffect(() => { load(); setAsset(''); setPicked([]); setMsg(''); setError('') }, [load, mode])
   // Items come and go at the bin (scans, takes): keep the lists current.
   useEffect(() => { const t = visibleInterval(load, 4000); return () => window.clearInterval(t) }, [load])
-  useLiveMessages(m => { if (m.type === 'staff' || m.type === 'access_event') load() })
+  useLiveMessages(m => { if (m.type === 'staff' || m.type === 'access_event' || m.type === 'reusable_update') load() })
   useEffect(() => { if (mode === 'take') api.users().then(setPeople).catch(() => {}) }, [mode])
   const list = (items ?? []).filter(i => mode === 'take' ? i.status === 'AVAILABLE' : i.status === 'CHECKED_OUT')
   async function go(e: FormEvent) {
@@ -659,6 +659,8 @@ function BinItemList() {
     api.labs().then(ls => ls[0] && api.binReconcile(ls[0].id)).then(r => r && setRec(r)).catch(() => {})
   }, [])
   useEffect(() => { const t = visibleInterval(load, 10000); return () => window.clearInterval(t) }, [load])
+  // Instant (owner 2026-11-29): the bin's reports are pushed over the live socket; refetch at once.
+  useLiveMessages(m => { if (m.type === 'reusable_update' || (m.type === 'staff' && m.kind === 'issue')) load() })
   useEffect(load, [load])
   return (
     <section>

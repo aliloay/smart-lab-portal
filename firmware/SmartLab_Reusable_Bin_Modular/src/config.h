@@ -61,7 +61,7 @@ constexpr uint32_t BOOT_ZERO_AFTER_MS           = 5000;   // power-on zero: let 
 constexpr float    BOOT_ZERO_MAX_G              = 10.0f;  // below this at power-on = drift, zeroed; above = items, kept
 constexpr float    WEIGHT_STABILITY_THRESHOLD_G = 2.0f;   // VERIFY: max spread in the window to call it stable
 constexpr uint32_t WEIGHT_STABLE_TIME_MS        = 1000;   // VERIFY: spread must hold this long
-constexpr float    WEIGHT_CHANGE_THRESHOLD_G    = 10.0f;  // VERIFY: smaller changes are "no change"
+constexpr float    WEIGHT_CHANGE_THRESHOLD_G    = 4.0f;   // 0.10 (29 Nov): was 10 g - an ESP32 (8.8 g) lifted out by hand went unseen; noise is 0.2 g
 constexpr uint32_t HX711_READY_TIMEOUT_MS       = 1500;   // no sample this long = HX711 unavailable
 constexpr uint32_t HX711_RESET_GAP_MS           = 2000;   // at most one automatic HX711 power-cycle per 2 s
 constexpr float    DRIFT_TRACK_BAND_G           = 1.5f;   // idle creep smaller than this is removed
@@ -152,7 +152,7 @@ const char *const PATH_RFID_INVENTORY = "";   // no portal endpoint yet: invento
 
 const char *const DEVICE_ID = "REUSE_BIN_1";
 const char *const LAB_ID    = "LAB_01";       // Robotics Lab (the breadboards are lab 1 items)
-const char *const FIRMWARE_VERSION = "reuse-mod-0.9";   // 0.9 (29 Nov): weight in the heartbeat; 0.8: guided tag enrolment (ENROLL_TAG); 0.7: idle drift tracking, no heartbeat while the servo moves; 0.6: portal TARE, HX711 reset rate limit;   // 0.2: smooth opening sweep, Wi-Fi sleep off; 0.3 (17 Nov): faster sweeps
+const char *const FIRMWARE_VERSION = "reuse-mod-0.10";  // 0.10: 4 g change threshold; 0.9 (29 Nov): weight in the heartbeat; 0.8: guided tag enrolment (ENROLL_TAG); 0.7: idle drift tracking, no heartbeat while the servo moves; 0.6: portal TARE, HX711 reset rate limit;   // 0.2: smooth opening sweep, Wi-Fi sleep off; 0.3 (17 Nov): faster sweeps
 // Fixed address on the Smart_Lab router (as the old bin firmware: .154).
 #define USE_STATIC_IP 1
 constexpr uint8_t STATIC_IP[4] = {192, 168, 1, 154}, GATEWAY_IP[4] = {192, 168, 1, 1},

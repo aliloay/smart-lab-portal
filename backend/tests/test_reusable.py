@@ -628,3 +628,27 @@ def test_items_taken_out_by_hand_can_be_returned_by_scan(client, db, staff, lab,
                 json={"device_uid": "REUSE_BIN_1", "delta_g": -75.2, "mass_g": 0.1})
     r = client.get(f"/api/reusable/reconcile?lab_id={lab.id}", headers=auth_headers(client, staff.email)).json()
     assert len(r["out_by_weight"]) == 3
+
+
+def test_take_of_another_item_is_recorded_as_what_the_weight_says(client, db, alice, staff, lab, bin_node,
+                                                                    device_headers):
+    esp = Asset(asset_tag="ESP-1", name="ESP32 1", lab_id=lab.id, bin_item=True, unit_mass_g=8.8, nfc_uid="04E2E2E2E2E2E2")
+    bb = Asset(asset_tag="BB-1", name="Breadboard 1", lab_id=lab.id, bin_item=True, unit_mass_g=36.0, nfc_uid="04B2B2B2B2B2B2")
+    bat = Asset(asset_tag="BAT-1", name="Battery 1", lab_id=lab.id, bin_item=True, unit_mass_g=30.4, nfc_uid="04BA0000000002")
+    db.add_all([esp, bb, bat])
+    db.commit()
+    _inside(db, alice, lab)
+    cid = _take(client, db, alice, esp)                         # asked for the ESP32 ...
+    r = _done(client, device_headers, cid, 75.2, 39.2)          # ... but 36.0 g came out: the breadboard
+    assert r["recorded"] is True
+    db.expire_all()
+    assert db.get(Asset, bb.id).status == AssetStatus.CHECKED_OUT and db.get(Asset, bb.id).holder_id == alice.id
+    assert db.get(Asset, esp.id).status == AssetStatus.AVAILABLE
+    assert db.query(Alert).filter(Alert.title.like("%other item%")).count() == 1
+    # two things at once (ESP32 + battery = 39.2 g) when one was asked for
+    cid = _take(client, db, alice, esp)
+    _done(client, device_headers, cid, 39.2, 0.0)
+    db.expire_all()
+    assert db.get(Asset, esp.id).status == AssetStatus.CHECKED_OUT
+    assert db.get(Asset, bat.id).status == AssetStatus.CHECKED_OUT
+    assert db.get(Device, bin_node.id).component_state["weight_g"] == 0.0
