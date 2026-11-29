@@ -604,7 +604,8 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
 function BinItemList() {
   const [assets, setAssets] = useState<Asset[] | null>(null)
   const [editing, setEditing] = useState<Asset | null>(null)
-  const [adding, setAdding] = useState(false)
+  // null = closed; '' = New bin (a new type); a type name = Add item to that type
+  const [adding, setAdding] = useState<string | null>(null)
   // The bin's load cell checks every return / checkout against this mass.
   async function setMass(a: Asset) {
     const v = window.prompt(`Mass of ${a.asset_tag} in grams (empty = learn it from the next return):`,
@@ -632,32 +633,46 @@ function BinItemList() {
         sub="Arduinos, breadboards, microcontrollers... each with an NFC sticker."
         action={<div className="flex gap-2">
           <TareReusableButton />
-          <button className="btn-primary btn-sm" onClick={() => setAdding(true)}><Plus size={14} /> Add bin item</button></div>}>
+          <button className="btn-primary btn-sm" onClick={() => setAdding('')}><Plus size={14} /> New bin</button></div>}>
         Reusable items (smart bin)</SectionTitle>
       {!assets ? <Spinner /> : !assets.length
         ? <EmptyState icon={<Boxes size={18} />} title="No bin items yet"
-            detail="Add the items kept in the smart bin, e.g. ARDUINO-001, BREADBOARD-001." />
-        : <div className="card divide-y divide-ink-600/50">
-            {assets.map(a => (
-              <div key={a.id} className="px-4 py-2.5 flex items-center gap-3 text-[13px]">
-                <span className="mono text-slate-300 w-40 truncate">{a.asset_tag}</span>
-                <span className="text-white flex-1 truncate">{a.name}</span>
-                <span className="text-slate-400 w-28">{a.status.replace('_', ' ').toLowerCase()}</span>
-                <span className={`mono w-40 truncate ${a.nfc_uid ? 'text-slate-200' : 'text-slate-500'}`}>
-                  {a.nfc_uid ?? 'no tag'}</span>
-                <button className="tnum w-24 text-left text-slate-300 hover:text-white" title="Mass on the bin's load cell"
-                  onClick={() => setMass(a)}>
-                  {a.unit_mass_g != null ? `${a.unit_mass_g.toFixed(1)} g` : <span className="text-slate-500">learn on return</span>}</button>
-                <button className="btn-ghost btn-sm" onClick={() => setEditing(a)}>{a.nfc_uid ? 'Change tag' : 'Assign tag'}</button>
-                <button className="btn-ghost btn-sm text-bad-soft" title="Take this item out of the smart bin (history kept)"
-                  onClick={() => remove(a)}><Trash2 size={14} /></button>
+            detail="New bin: a type of item kept in the smart bin (e.g. Breadboard), then its items, each with an NFC sticker." />
+        : <div className="space-y-4">
+            {groupByKind(assets).map(([kind, items]) => (
+              <div key={kind} className="card">
+                <div className="px-4 py-3 flex items-center gap-3 border-b border-ink-600/50">
+                  <Boxes size={15} className="text-slate-400" />
+                  <span className="text-white font-semibold flex-1">{kind}</span>
+                  <span className="text-[12px] text-slate-400">{items.length} item{items.length === 1 ? '' : 's'} ·{' '}
+                    {items.filter(i => i.status === 'AVAILABLE').length} available</span>
+                  <button className="btn-ghost btn-sm" onClick={() => setAdding(kind)}><Plus size={14} /> Add item</button>
+                </div>
+                <div className="divide-y divide-ink-600/50">
+                  {items.map(a => (
+                    <div key={a.id} className="px-4 py-2.5 flex items-center gap-3 text-[13px]">
+                      <span className="mono text-slate-300 w-40 truncate">{a.asset_tag}</span>
+                      <span className="text-white flex-1 truncate">{a.name}</span>
+                      <span className="text-slate-400 w-28">{a.status.replace('_', ' ').toLowerCase()}</span>
+                      <span className={`mono w-40 truncate ${a.nfc_uid ? 'text-slate-200' : 'text-slate-500'}`}>
+                        {a.nfc_uid ?? 'no tag'}</span>
+                      <button className="tnum w-24 text-left text-slate-300 hover:text-white" title="Mass on the bin's load cell"
+                        onClick={() => setMass(a)}>
+                        {a.unit_mass_g != null ? `${a.unit_mass_g.toFixed(1)} g` : <span className="text-slate-500">learn on return</span>}</button>
+                      <button className="btn-ghost btn-sm" onClick={() => setEditing(a)}>{a.nfc_uid ? 'Change tag' : 'Assign tag'}</button>
+                      <button className="btn-ghost btn-sm text-bad-soft" title="Take this item out of the smart bin (history kept)"
+                        onClick={() => remove(a)}><Trash2 size={14} /></button>
+                    </div>))}
+                </div>
               </div>))}
           </div>}
       <Drawer open={!!editing} onClose={() => setEditing(null)} title="NFC tag" subtitle={editing?.asset_tag}>
         {editing && <AssignTag asset={editing} onDone={() => { setEditing(null); load() }} />}
       </Drawer>
-      <Drawer open={adding} onClose={() => setAdding(false)} title="Add bin item">
-        {adding && <AddBinItem onDone={() => { setAdding(false); load() }} />}
+      <Drawer open={adding !== null} onClose={() => setAdding(null)} title={adding ? `Add a ${adding.toLowerCase()}` : 'New bin'}
+        subtitle={adding ? undefined : 'A new type of item in the smart bin; add more of it later with Add item.'}>
+        {adding !== null && <AddBinItem kind={adding} existing={assets ?? []}
+          onDone={() => { setAdding(null); load() }} />}
       </Drawer>
     </section>
   )
@@ -719,9 +734,26 @@ function AssignTag({ asset, onDone }: { asset: Asset; onDone: () => void }) {
 
 const BIN_CATEGORIES = ['Microcontroller board', 'Breadboard', 'Sensor module', 'Kit', 'Tool', 'Other']
 
-function AddBinItem({ onDone }: { onDone: () => void }) {
+/** 'Breadboard 2' -> 'Breadboard' (same rule as the backend's kind_name): identical items differ only by number. */
+function kindOf(name: string) { return name.replace(/\s*#?\d+$/, '').trim() || name }
+function groupByKind(list: Asset[]): [string, Asset[]][] {
+  const m = new Map<string, Asset[]>()
+  for (const a of list) { const k = kindOf(a.name); m.set(k, [...(m.get(k) ?? []), a]) }
+  return [...m.entries()].sort((x, y) => x[0].localeCompare(y[0]))
+}
+/** Next code after the highest of the type's codes: RB-BIN-003 -> RB-BIN-004. */
+function nextCode(codes: string[]) {
+  const nums = codes.map(c => c.match(/^(.*?)(\d+)$/)).filter((m): m is RegExpMatchArray => !!m)
+  if (!nums.length) return ''
+  const top = nums.reduce((a, b) => Number(b[2]) > Number(a[2]) ? b : a)
+  return top[1] + String(Number(top[2]) + 1).padStart(top[2].length, '0')
+}
+
+function AddBinItem({ onDone, kind = '', existing = [] }: { onDone: () => void; kind?: string; existing?: Asset[] }) {
   const [labs, setLabs] = useState<Lab[]>([])
-  const [f, setF] = useState({ asset_tag: '', name: '', category: BIN_CATEGORIES[0], lab_id: '' })
+  const same = existing.filter(a => kindOf(a.name) === kind)
+  const [f, setF] = useState({ asset_tag: kind ? nextCode(same.map(a => a.asset_tag)) : '',
+    name: kind ? `${kind} ${same.length + 1}` : '', category: same[0]?.category ?? BIN_CATEGORIES[0], lab_id: '' })
   const [error, setError] = useState('')
   useEffect(() => { api.labs().then(l => { setLabs(l); if (l[0]) setF(x => ({ ...x, lab_id: String(l[0].id) })) }).catch(() => {}) }, [])
   async function submit(e: FormEvent) {
@@ -737,7 +769,7 @@ function AddBinItem({ onDone }: { onDone: () => void }) {
       {error && <ErrorBanner message={error} />}
       <Field label="Item code"><input className="input mono" required placeholder="ARDUINO-001" value={f.asset_tag}
         onChange={e => setF({ ...f, asset_tag: e.target.value })} /></Field>
-      <Field label="Name"><input className="input" required placeholder="Arduino Uno R3" value={f.name}
+      <Field label={kind ? 'Name' : 'Type and number (e.g. Arduino Uno 1)'}><input className="input" required placeholder="Arduino Uno 1" value={f.name}
         onChange={e => setF({ ...f, name: e.target.value })} /></Field>
       <Field label="Type">
         <select className="input" value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>
