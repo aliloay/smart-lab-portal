@@ -101,7 +101,7 @@ Temperature and humidity every 2.5 s, motion in two zones, smoke/gas by rise abo
 
 ## Consumables and reusable equipment
 
-Consumables: mass → estimated pieces; low stock → reorder workflow; a withdrawal with nobody inside → a record to check (workflow 16). Reusables: an NFC tap opens the lid and logs the check-out; overdue items raise workflow 17. [consumables-node.md](docs/hardware/consumables-node.md) · [reusables-node.md](docs/hardware/reusables-node.md)
+Consumables: mass → estimated pieces; low stock → reorder workflow; a withdrawal with nobody inside → a record to check (workflow 16). Reusables: items are grouped in collections and types (e.g. Engineering → Breadboard, ESP32) in one bin; a take is requested in the portal, the lid opens and the **weight decides what was taken** (another or several items are recorded as such, against the person, with an alert); a tag scan opens the lid to return and the weight confirms it; items lifted out by hand are found by the gap between the scale and the records. Tags are enrolled at the bin (the LCD guides), masses are learned from the scale, and the scale zero follows slow drift. Overdue items raise workflow 17. [consumables-node.md](docs/hardware/consumables-node.md) · [reusables-node.md](docs/hardware/reusables-node.md)
 
 ## AI assistants
 
@@ -191,16 +191,19 @@ All settings come from `.env` ([`.env.example`](.env.example) lists them with pl
 
 ## Firmware
 
-Build and flash with the Arduino CLI (FQBN `esp32:esp32:esp32`); libraries and steps per node in [wiring-and-pinouts.md](docs/hardware/wiring-and-pinouts.md) and each firmware README. Flash the door node only with the owner present: it drives a physical lock.
+Build and flash with the Arduino CLI (FQBN `esp32:esp32:esp32`; the Master needs `PartitionScheme=huge_app`); libraries and steps per node in [wiring-and-pinouts.md](docs/hardware/wiring-and-pinouts.md) and each firmware README. Compile and upload in one step with a fresh `--build-path` (old `build/` folders in the sketch directories hold stale binaries), then check the `[BOOT]` version line. Flash the door node only with the owner present: it drives a physical lock.
+
+On the boards (30 Nov 2026): Master `portal-1.3`, Environment `env-0.1.1`, Consumables `bin-0.6`, Reusables `reuse-mod-0.10`.
 
 ## Testing and validation
 
-| Suite | Result (9 Nov 2026) |
+| Suite | Result (29-30 Nov 2026) |
 |---|---|
-| Backend (Docker, `smartlab_test`) | 753 passed, 2 skipped |
-| tools/security_vision | 297 passed |
-| tools/knowledge · robot_monitor · pc_agent · relay | 49 · 43 · 40 · 5 passed |
-| Frontend | `tsc --noEmit` and `vite build` pass |
+| Backend (`tools/ops/test_backend_fast.ps1`) | 1060 passed, 3 skipped |
+| tools/security_vision | 459 passed |
+| tools/knowledge · robot_monitor · relay + ops | 114 · 51 · 41 passed |
+| Frontend | 27 unit tests, `tsc --noEmit` and `vite build` pass |
+| Bench, 29 Nov | door 22/22 unlock-relock cycles with 1N4007; reusable bin 104 g reference → 104.0 g, 6/6 weighed take/return |
 | Hardware | see [hardware-validation.md](docs/hardware/hardware-validation.md) |
 
 Details and what could not be tested: [docs/testing/test-results.md](docs/testing/test-results.md).
@@ -211,7 +214,7 @@ No secrets, face data, unblurred images or database contents are in the reposito
 
 ## Known limitations
 
-Hardware measurements still open (power distribution, load-cell calibration, reusables bring-up, FANUC pose check), the formal offline run, a real-phone AR measurement and the cross-camera name handoff when feet are hidden. Public demo seed passwords must be changed on any live system. Full list: [KNOWN_ISSUES.md](KNOWN_ISSUES.md) · status: [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Hardware measurements still open (power distribution, FANUC pose check), the formal offline run, a real-phone AR measurement and the cross-camera name handoff when feet are hidden. Public demo seed passwords must be changed on any live system. Full list: [KNOWN_ISSUES.md](KNOWN_ISSUES.md) · status: [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 Defense framing and the remaining optimisation work: [docs/defense/DEFENSE_BRIEF.md](docs/defense/DEFENSE_BRIEF.md) · [docs/defense/OPTIMIZATION_AND_REMAINING_WORK.md](docs/defense/OPTIMIZATION_AND_REMAINING_WORK.md).
 
