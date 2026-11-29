@@ -604,8 +604,14 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
 function BinItemList() {
   const [assets, setAssets] = useState<Asset[] | null>(null)
   const [editing, setEditing] = useState<Asset | null>(null)
-  // null = closed; '' = New bin (a new type); a type name = Add item to that type
-  const [adding, setAdding] = useState<string | null>(null)
+  // null = closed. New bin: { collection: '', kind: '' }; New type: { collection, kind: '' }; Add item: both set.
+  const [adding, setAdding] = useState<{ collection: string; kind: string } | null>(null)
+  async function renameCollection(from: string, items: Asset[]) {
+    const to = window.prompt(`New name for the collection "${from}":`, from)?.trim()
+    if (!to || to === from) return
+    for (const a of items) await api.updateAsset(a.id, { category: to }).catch(e => window.alert(e.message))
+    load()
+  }
   // The bin's load cell checks every return / checkout against this mass.
   async function setMass(a: Asset) {
     const v = window.prompt(`Mass of ${a.asset_tag} in grams (empty = learn it from the next return):`,
@@ -633,20 +639,29 @@ function BinItemList() {
         sub="Arduinos, breadboards, microcontrollers... each with an NFC sticker."
         action={<div className="flex gap-2">
           <TareReusableButton />
-          <button className="btn-primary btn-sm" onClick={() => setAdding('')}><Plus size={14} /> New bin</button></div>}>
+          <button className="btn-primary btn-sm" onClick={() => setAdding({ collection: '', kind: '' })}><Plus size={14} /> New bin</button></div>}>
         Reusable items (smart bin)</SectionTitle>
       {!assets ? <Spinner /> : !assets.length
         ? <EmptyState icon={<Boxes size={18} />} title="No bin items yet"
-            detail="New bin: a type of item kept in the smart bin (e.g. Breadboard), then its items, each with an NFC sticker." />
-        : <div className="space-y-4">
-            {groupByKind(assets).map(([kind, items]) => (
+            detail="New bin: a collection in the smart bin (e.g. Engineering), its first type (e.g. Breadboard) and item, each item with an NFC sticker." />
+        : <div className="space-y-6">
+            {groupByCollection(assets).map(([collection, members]) => (
+              <div key={collection} className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-[11px] tracking-[0.18em] uppercase text-accent-soft font-semibold">{collection}</span>
+                  <span className="text-[12px] text-slate-500">{groupByKind(members).length} type{groupByKind(members).length === 1 ? '' : 's'} · {members.length} items</span>
+                  <span className="flex-1 border-t border-ink-600/50" />
+                  <button className="btn-ghost btn-sm" onClick={() => renameCollection(collection, members)}>Rename</button>
+                  <button className="btn-ghost btn-sm" onClick={() => setAdding({ collection, kind: '' })}><Plus size={14} /> New type</button>
+                </div>
+            {groupByKind(members).map(([kind, items]) => (
               <div key={kind} className="card">
                 <div className="px-4 py-3 flex items-center gap-3 border-b border-ink-600/50">
                   <Boxes size={15} className="text-slate-400" />
                   <span className="text-white font-semibold flex-1">{kind}</span>
                   <span className="text-[12px] text-slate-400">{items.length} item{items.length === 1 ? '' : 's'} ·{' '}
                     {items.filter(i => i.status === 'AVAILABLE').length} available</span>
-                  <button className="btn-ghost btn-sm" onClick={() => setAdding(kind)}><Plus size={14} /> Add item</button>
+                  <button className="btn-ghost btn-sm" onClick={() => setAdding({ collection, kind })}><Plus size={14} /> Add item</button>
                 </div>
                 <div className="divide-y divide-ink-600/50">
                   {items.map(a => (
@@ -665,13 +680,15 @@ function BinItemList() {
                     </div>))}
                 </div>
               </div>))}
+              </div>))}
           </div>}
       <Drawer open={!!editing} onClose={() => setEditing(null)} title="NFC tag" subtitle={editing?.asset_tag}>
         {editing && <AssignTag asset={editing} onDone={() => { setEditing(null); load() }} />}
       </Drawer>
-      <Drawer open={adding !== null} onClose={() => setAdding(null)} title={adding ? `Add a ${adding.toLowerCase()}` : 'New bin'}
-        subtitle={adding ? undefined : 'A new type of item in the smart bin; add more of it later with Add item.'}>
-        {adding !== null && <AddBinItem kind={adding} existing={assets ?? []}
+      <Drawer open={adding !== null} onClose={() => setAdding(null)}
+        title={!adding ? '' : adding.kind ? `Add a ${adding.kind.toLowerCase()}` : adding.collection ? `New type in ${adding.collection}` : 'New bin'}
+        subtitle={adding && !adding.collection ? 'A new collection in the same smart bin (e.g. Fashion), with its first type and item.' : undefined}>
+        {adding !== null && <AddBinItem collection={adding.collection} kind={adding.kind} existing={assets ?? []}
           onDone={() => { setAdding(null); load() }} />}
       </Drawer>
     </section>
@@ -732,10 +749,17 @@ function AssignTag({ asset, onDone }: { asset: Asset; onDone: () => void }) {
   )
 }
 
-const BIN_CATEGORIES = ['Microcontroller board', 'Breadboard', 'Sensor module', 'Kit', 'Tool', 'Other']
 
 /** 'Breadboard 2' -> 'Breadboard' (same rule as the backend's kind_name): identical items differ only by number. */
 function kindOf(name: string) { return name.replace(/\s*#?\d+$/, '').trim() || name }
+/** Collection = the item's category (e.g. Engineering, Fashion). Older generic categories count as Engineering. */
+const LEGACY_CATEGORIES = new Set(['Microcontroller board', 'Breadboard', 'Sensor module', 'Kit', 'Tool', 'Other', 'board', ''])
+function collectionOf(a: Asset) { return LEGACY_CATEGORIES.has(a.category ?? '') ? 'Engineering' : a.category }
+function groupByCollection(list: Asset[]): [string, Asset[]][] {
+  const m = new Map<string, Asset[]>()
+  for (const a of list) { const k = collectionOf(a); m.set(k, [...(m.get(k) ?? []), a]) }
+  return [...m.entries()].sort((x, y) => x[0].localeCompare(y[0]))
+}
 function groupByKind(list: Asset[]): [string, Asset[]][] {
   const m = new Map<string, Asset[]>()
   for (const a of list) { const k = kindOf(a.name); m.set(k, [...(m.get(k) ?? []), a]) }
@@ -749,17 +773,19 @@ function nextCode(codes: string[]) {
   return top[1] + String(Number(top[2]) + 1).padStart(top[2].length, '0')
 }
 
-function AddBinItem({ onDone, kind = '', existing = [] }: { onDone: () => void; kind?: string; existing?: Asset[] }) {
+function AddBinItem({ onDone, collection = '', kind = '', existing = [] }:
+  { onDone: () => void; collection?: string; kind?: string; existing?: Asset[] }) {
   const [labs, setLabs] = useState<Lab[]>([])
-  const same = existing.filter(a => kindOf(a.name) === kind)
+  const same = existing.filter(a => kindOf(a.name) === kind && collectionOf(a) === collection)
+  const collections = [...new Set(existing.map(collectionOf))]
   const [f, setF] = useState({ asset_tag: kind ? nextCode(same.map(a => a.asset_tag)) : '',
-    name: kind ? `${kind} ${same.length + 1}` : '', category: same[0]?.category ?? BIN_CATEGORIES[0], lab_id: '' })
+    name: kind ? `${kind} ${same.length + 1}` : '', collection, lab_id: '' })
   const [error, setError] = useState('')
   useEffect(() => { api.labs().then(l => { setLabs(l); if (l[0]) setF(x => ({ ...x, lab_id: String(l[0].id) })) }).catch(() => {}) }, [])
   async function submit(e: FormEvent) {
     e.preventDefault(); setError('')
     try {
-      await api.createAsset({ asset_tag: f.asset_tag.trim().toUpperCase(), name: f.name, category: f.category,
+      await api.createAsset({ asset_tag: f.asset_tag.trim().toUpperCase(), name: f.name.trim(), category: f.collection.trim(),
         lab_id: Number(f.lab_id), bin_item: true })
       onDone()
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed') }
@@ -767,17 +793,19 @@ function AddBinItem({ onDone, kind = '', existing = [] }: { onDone: () => void; 
   return (
     <form onSubmit={submit} className="space-y-3">
       {error && <ErrorBanner message={error} />}
-      <Field label="Item code"><input className="input mono" required placeholder="ARDUINO-001" value={f.asset_tag}
+      {!collection && <Field label="Collection (e.g. Engineering, Fashion)">
+        <input className="input" required list="bin-collections" placeholder="Fashion" value={f.collection}
+          onChange={e => setF({ ...f, collection: e.target.value })} />
+        <datalist id="bin-collections">{collections.map(c => <option key={c} value={c} />)}</datalist></Field>}
+      <Field label={kind ? 'Name' : 'Type and number (e.g. ESP32 1, Cotton fabric 1)'}><input className="input" required
+        placeholder="ESP32 1" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
+      <Field label="Item code"><input className="input mono" required placeholder="ESP32-001" value={f.asset_tag}
         onChange={e => setF({ ...f, asset_tag: e.target.value })} /></Field>
-      <Field label={kind ? 'Name' : 'Type and number (e.g. Arduino Uno 1)'}><input className="input" required placeholder="Arduino Uno 1" value={f.name}
-        onChange={e => setF({ ...f, name: e.target.value })} /></Field>
-      <Field label="Type">
-        <select className="input" value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>
-          {BIN_CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></Field>
       <Field label="Laboratory">
         <select className="input" value={f.lab_id} onChange={e => setF({ ...f, lab_id: e.target.value })}>
           {labs.map(l => <option key={l.id} value={l.id}>{l.code} - {l.name}</option>)}</select></Field>
-      <p className="text-[12px] text-slate-400">Then assign its NFC sticker (hold it at the bin's reader).</p>
+      <p className="text-[12px] text-slate-400">Same bin and scale. Then assign its NFC sticker (hold it at the bin's reader);
+        the bin learns its weight on the first return.</p>
       <button className="btn-primary w-full">Add item</button>
     </form>
   )
