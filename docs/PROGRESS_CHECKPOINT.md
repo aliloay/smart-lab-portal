@@ -5,7 +5,8 @@
 - Reusable bin reuse-mod-0.7: HX711 reset rate limit, idle drift tracking, no heartbeat during servo moves; recalibrated (104 g -> 104.0 g); 6/6 checkout/return MATCH. Portal: Tare scale, Remove item (RETIRED, history kept), items grouped by type with New bin / Add item.
 - Tests: backend 1052/3 skipped (+4 new reusable tests, file 37 passed), cameras 459, robots 51, knowledge 114, relay+ops 41, frontend 27 + tsc.
 - Firmware backups: D:\SmartLabData\firmware_backups. Flash with `compile --build-path <fresh> -u` (sketch build/ folders hold stale Oct binaries).
-- Open: second physical reusable bin (needs schema change; owner to decide), set real item masses 36/33.3/35.6, ENV 0.2.0 still not flashed, consumable bin not re-tested today, robots/cameras/PCs only at GIU.
+- Later the same night (reuse-mod-0.9, portal 99c9491): collections (Engineering, ...) above item types, guided tag enrolment (portal "Scan at the bin" -> LCD "SCAN TAG FOR"), a new item's first scan adds it and learns its mass, weight vs records names the missing item, person search in Take. Items now: 3 breadboards, 2 ESP32 (8.8/8.9 g), battery 30.4 g, mini breadboard 14.0 g.
+- Open: owner sets breadboard masses 36/33.3/35.6 in the portal (direct DB write was refused); push; ENV 0.2.0 deliberately not flashed; no further hardware tests needed (GIU 24 Nov measurements stand, later changes labelled "tested offline").
 
 ## UPDATE 2026-11-25 - navigation redesign + Gemini audit fixes LIVE as 11003b0-20261125014121 (not pushed)
 - Reports: reports/final-completion-release-2026-11-25/00_RELEASE_REPORT.md (tests, rollback), reports/claude-gemini-independent-audit-remediation-2026-11-24/, reports/complete-portal-navigation-reorganization-2026-11-24/.

@@ -1764,6 +1764,7 @@ export const api = {
       `/reusable/assets/${assetId}/mass`, { method: 'PUT', body: JSON.stringify({ unit_mass_g }) }),
   binReconcile: (labId: number) => request<{ weight_g: number | null; expected_g: number; missing_g: number | null;
     extra_g: number | null; unknown_mass: string[]; online: boolean;
+    out_by_weight: { asset_id: number; asset_tag: string; name: string; mass_g: number | null }[];
     candidates: { asset_id: number; asset_tag: string; name: string; mass_g: number }[] }>(`/reusable/reconcile?lab_id=${labId}`),
   enrollBinTag: (assetId: number) =>
     post<DeviceCommand & { message: string }>(`/reusable/assets/${assetId}/enroll-tag`, {}),

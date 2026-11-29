@@ -169,6 +169,36 @@ def _never_in_bin(db: Session, a: Asset) -> bool:
                                                AuditLog.entity_id == str(a.id)).limit(1)) is None
 
 
+def out_by_weight(db: Session, lab_id: int) -> tuple[Optional[float], float, list[Asset]]:
+    """Items the bin's weight says are NOT inside although the records say they are (owner 2026-11-29: taken out by
+    hand). Returns (weight now, recorded weight, items). Empty bin = every recorded item is out; otherwise the set of
+    items whose masses best add up to the missing grams. Nothing is changed here."""
+    node = bin_node(db, lab_id)
+    inside = db.scalars(select(Asset).where(Asset.lab_id == lab_id, Asset.bin_item.is_(True),
+                                            Asset.status == AssetStatus.AVAILABLE).order_by(Asset.id)).all()
+    known = [a for a in inside if a.unit_mass_g is not None]
+    expected = round(sum(a.unit_mass_g for a in known), 1)
+    w = (node.component_state or {}).get("weight_g") if node else None
+    if not isinstance(w, (int, float)) or node is None or not is_fresh(node, datetime.now(timezone.utc)):
+        return None, expected, []
+    missing = expected - w
+    if missing < MIN_ITEM_G + 1:
+        return w, expected, []
+    if abs(w) <= TOLERANCE_G:                         # empty scale: everything recorded inside is out
+        return w, expected, list(inside)
+    tol = max(TOLERANCE_G, 0.05 * missing)
+    best, best_err = [], None
+    from itertools import combinations
+    for k in range(1, min(len(known), 4) + 1):        # up to 4 items out at once; small bins only
+        for combo in combinations(known, k):
+            err = abs(sum(a.unit_mass_g for a in combo) - missing)
+            if err <= tol and (best_err is None or err < best_err):
+                best, best_err = list(combo), err
+        if best:
+            break                                     # fewest items that explain the gap
+    return w, expected, best
+
+
 def _swapped_for(db: Session, a: Asset) -> Optional[Asset]:
     """The bin holds interchangeable items and a checkout is confirmed by weight,
     so the item picked in the portal may not be the one physically taken. A tag
@@ -358,7 +388,10 @@ def reconcile(lab_id: int, db: Session = Depends(get_db), _: User = Depends(requ
                                             Asset.status == AssetStatus.AVAILABLE)).all()
     known = [a for a in inside if a.unit_mass_g is not None]
     expected = round(sum(a.unit_mass_g for a in known), 1)
-    out = {"weight_g": w, "expected_g": expected, "unknown_mass": [a.asset_tag for a in inside if a.unit_mass_g is None],
+    _, _, gone = out_by_weight(db, lab_id)
+    out = {"out_by_weight": [{"asset_id": a.id, "asset_tag": a.asset_tag, "name": a.name, "mass_g": a.unit_mass_g}
+                             for a in gone],
+           "weight_g": w, "expected_g": expected, "unknown_mass": [a.asset_tag for a in inside if a.unit_mass_g is None],
            "missing_g": None, "extra_g": None, "candidates": [],
            "online": bool(node and is_fresh(node, datetime.now(timezone.utc)))}
     if not isinstance(w, (int, float)):
@@ -589,6 +622,10 @@ def _scan_impl(req: ScanReport, db: Session = Depends(get_db),
         db.commit()
         return {"action": "OPEN_FOR_RETURN", "asset_tag": a.asset_tag, "asset_name": a.name,
                 "lcd1": a.asset_tag[:16], "lcd2": "ADDING TO BIN"}
+    if a.status == AssetStatus.AVAILABLE and a in out_by_weight(db, a.lab_id)[2]:
+        db.commit()                                   # out by weight (taken by hand): it may go back in
+        return {"action": "OPEN_FOR_RETURN", "asset_tag": a.asset_tag, "asset_name": a.name,
+                "lcd1": a.asset_tag[:16], "lcd2": "RETURNING..."}
     db.commit()
     return {"action": "NOT_ALLOWED", "lcd1": a.asset_tag[:16],
             "lcd2": "TAKE VIA PORTAL" if a.status == AssetStatus.AVAILABLE
@@ -634,7 +671,23 @@ def _complete_impl(req: CompleteReport, db: Session = Depends(get_db),
     if a.status != AssetStatus.CHECKED_OUT:
         a = _swapped_for(db, scanned)
         if a is None:
-            return {"recorded": False, "lcd1": scanned.asset_tag[:16], "lcd2": "ALREADY IN"}
+            put_in = (req.mass_after_g - req.mass_before_g
+                      if req.mass_before_g is not None and req.mass_after_g is not None else None)
+            back = (req.lid_opened and put_in is not None and put_in >= MIN_ITEM_G
+                    and (scanned.unit_mass_g is None or weight_check(scanned.unit_mass_g, put_in) == "MATCH"))
+            if not back:
+                return {"recorded": False, "lcd1": scanned.asset_tag[:16], "lcd2": "ALREADY IN"}
+            # It had been taken out by hand (weight said so) and is back: recorded, staff told it was missing.
+            db.add(AuditLog(actor_user_id=None, action="BIN_ITEM_RECOVERED", entity_type="asset",
+                            entity_id=str(scanned.id), detail={"asset_tag": scanned.asset_tag,
+                                                               "put_in_g": round(put_in, 1), "device": device.device_uid}))
+            log_event(db, EventType.ASSET_RETURN, lab_id=scanned.lab_id, user_id=None,
+                      message=f"{scanned.name} put back in the smart bin (it had been taken out without the portal)")
+            notify(db, staff_ids(db), "BIN_RETURN", f"{scanned.name} back in the bin",
+                   body=f"{scanned.name} had been taken out without the portal; it is back ({put_in:.1f} g).",
+                   link="/admin/equipment?tab=reusables")
+            db.commit()
+            return {"recorded": True, "lcd1": scanned.asset_tag[:16], "lcd2": "RETURN RECORDED"}
         # ultracode B-05 (2026-11-22): a swap closes SOMEONE ELSE's open loan, so it needs proof that an item
         # actually went in - re-scanning a tag that is already in the bin (equal masses) closed Bob's loan before.
         put_in = (req.mass_after_g - req.mass_before_g
@@ -780,6 +833,10 @@ def _weight_change_impl(req: WeightChangeReport, db: Session = Depends(get_db),
     device = get_device(db, req.device_uid)
     if device is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown device")
+    if req.mass_g is not None:                        # keep the latest total (reconcile / out by weight)
+        device.component_state = {**(device.component_state or {}), "weight_g": round(req.mass_g, 1)}
+        device.last_seen_at = datetime.now(timezone.utc)
+        db.commit()
     if abs(req.delta_g) < MIN_ITEM_G:
         return {"alerted": False}
     masses = [m for m in db.scalars(select(Asset.unit_mass_g).where(

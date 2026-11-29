@@ -603,3 +603,28 @@ def test_reconcile_names_the_item_the_weight_says_is_missing(client, db, staff, 
     r = client.get(f"/api/reusable/reconcile?lab_id={lab.id}", headers=auth_headers(client, staff.email)).json()
     assert r["expected_g"] == 73.6 and r["missing_g"] == 7.3
     assert [c["asset_tag"] for c in r["candidates"]] == ["ESP-1"]
+
+
+def test_items_taken_out_by_hand_can_be_returned_by_scan(client, db, staff, lab, bin_node, device_headers):
+    items = []
+    for tag, uid, m in (("BB-1", "04B1B1B1B1B1B1", 36.0), ("ESP-1", "04E1E1E1E1E1E1", 8.8), ("BAT-1", "04BA0000000001", 30.4)):
+        a = Asset(asset_tag=tag, name=tag, lab_id=lab.id, bin_item=True, unit_mass_g=m, nfc_uid=uid)
+        db.add(a)
+        items.append(a)
+    db.commit()
+    # the ESP32 was lifted out by hand: the bin reports the new total
+    client.post("/api/reusable/weight-change", headers=device_headers,
+                json={"device_uid": "REUSE_BIN_1", "delta_g": -8.8, "mass_g": 66.5})
+    r = client.get(f"/api/reusable/reconcile?lab_id={lab.id}", headers=auth_headers(client, staff.email)).json()
+    assert [x["asset_tag"] for x in r["out_by_weight"]] == ["ESP-1"]
+    assert _scan(client, device_headers, "04B1B1B1B1B1B1")["action"] == "NOT_ALLOWED"     # still inside
+    assert _scan(client, device_headers, "04E1E1E1E1E1E1")["action"] == "OPEN_FOR_RETURN"
+    done = client.post("/api/reusable/complete", headers=device_headers, json={
+        "device_uid": "REUSE_BIN_1", "nfc_uid": "04E1E1E1E1E1E1", "lid_opened": True, "lid_closed": True,
+        "mass_before_g": 66.5, "mass_after_g": 75.2}).json()
+    assert done["recorded"] is True and done["lcd2"] == "RETURN RECORDED"
+    # emptied completely: every recorded item counts as out
+    client.post("/api/reusable/weight-change", headers=device_headers,
+                json={"device_uid": "REUSE_BIN_1", "delta_g": -75.2, "mass_g": 0.1})
+    r = client.get(f"/api/reusable/reconcile?lab_id={lab.id}", headers=auth_headers(client, staff.email)).json()
+    assert len(r["out_by_weight"]) == 3

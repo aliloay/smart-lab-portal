@@ -540,9 +540,13 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [outByWeight, setOutByWeight] = useState<{ asset_id: number; asset_tag: string; name: string; mass_g: number | null }[]>([])
   const load = useCallback(() => {
     api.labs().then(ls => Promise.all(ls.map(l => api.binItems(l.id).then(r => r.items).catch(() => []))))
       .then(all => setItems(all.flat())).catch(() => setItems([]))
+    // Taken out by hand (owner 2026-11-29): the bin's weight says these are not inside.
+    api.labs().then(ls => ls[0] && api.binReconcile(ls[0].id)).then(r => setOutByWeight(r ? r.out_by_weight : []))
+      .catch(() => setOutByWeight([]))
   }, [])
   useEffect(() => { load(); setAsset(''); setPicked([]); setMsg(''); setError('') }, [load, mode])
   // Items come and go at the bin (scans, takes): keep the lists current.
@@ -570,8 +574,17 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
         : 'Record that a checked-out item is back when it came back without the bin (bin fault, booking over). Logged as a staff return; the holder is notified. The bin does NOT open: to put the item back through the bin, scan its tag at the bin instead.'}</p>
       {error && <ErrorBanner message={error} />}
       {msg && <p className="text-[12.5px] text-ok-soft">{msg}</p>}
+      {mode === 'return' && outByWeight.length > 0 && <div className="rounded-lg border border-warn/40 p-3 space-y-1.5">
+        <p className="text-[12.5px] text-warn-soft font-semibold">Not in the bin, by weight ({outByWeight.length})</p>
+        <p className="text-[12px] text-slate-400">Taken out without the portal. To put one back: scan its tag at the bin -
+          the lid opens and the weight confirms it.</p>
+        {outByWeight.map(o => <div key={o.asset_id} className="flex gap-3 text-[13px]">
+          <span className="mono text-slate-300 w-40 truncate">{o.asset_tag}</span>
+          <span className="text-white flex-1 truncate">{o.name}</span>
+          <span className="tnum text-slate-400">{o.mass_g != null ? `${o.mass_g.toFixed(1)} g` : ''}</span></div>)}
+      </div>}
       {!list.length ? <p className="text-[12.5px] text-slate-400">
-        {mode === 'take' ? 'No item is available in the bin.' : 'No item is checked out.'}</p> : <>
+        {mode === 'take' ? 'No item is available in the bin.' : 'No item is checked out through the portal.'}</p> : <>
         {mode === 'take' ? <Field label={`Items (${picked.length} ticked)`}>
           <div className="rounded-lg border border-ink-600/70 divide-y divide-ink-600/50">
             {list.map(i => (
