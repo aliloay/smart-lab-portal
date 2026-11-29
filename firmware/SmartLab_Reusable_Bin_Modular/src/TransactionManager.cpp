@@ -51,6 +51,9 @@ void TransactionManager::update() {
   if (_p.wifi.connected()) f.clear(FAULT_WIFI_DOWN); else f.set(FAULT_WIFI_DOWN);
   if (_p.lid.state() != LidState::LID_UNKNOWN) f.clear(FAULT_REED_UNKNOWN);
   if (_p.scale.available()) f.clear(FAULT_HX711_UNAVAILABLE); else f.set(FAULT_HX711_UNAVAILABLE);
+  // 0.7: drift tracking only when nobody can be changing the contents: idle, lid closed, a while after a cycle.
+  _p.scale.setDriftTracking(_state == BinState::IDLE && _p.lid.state() == LidState::LID_CLOSED &&
+                            el >= UNEXPLAINED_QUIET_MS);
 
   switch (_state) {
     case BinState::IDLE:
@@ -222,7 +225,8 @@ void TransactionManager::idleTasks() {
 
   if (!_p.wifi.connected()) return;
   uint32_t now = millis();
-  if (now - _lastHeartbeatMs >= HEARTBEAT_MS || _lastHeartbeatMs == 0) heartbeat();
+  // 0.7: never while the servo moves - a heartbeat is a blocking HTTP call that delays the sweep steps.
+  if (_p.servo.idle() && (now - _lastHeartbeatMs >= HEARTBEAT_MS || _lastHeartbeatMs == 0)) heartbeat();
   if (_state == BinState::IDLE && now - _lastPollMs >= COMMAND_POLL_MS) {
     _lastPollMs = now;
     BinCommand c = _p.portal.nextCommand();

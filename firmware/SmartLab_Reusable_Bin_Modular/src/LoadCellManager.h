@@ -47,6 +47,10 @@ class LoadCellManager {
   bool setGain(uint8_t gain);          // 128 or 64 (channel A); clears the calibration
   uint8_t gain() const { return _gain; }
   void rawLog(uint8_t n);              // n single readings, each with its wait time (blocking)
+  // Idle drift tracking (0.7): while on, a settled reading that creeps less than DRIFT_TRACK_BAND_G away from
+  // the last settled level is pulled back to it by moving the zero. Real changes (an item) are far bigger.
+  void setDriftTracking(bool on) { _track = on; }
+  float driftCorrectedG() const { return _trackedG; }
 
  private:
   bool averageNow(uint8_t n, float *out);   // blocking helper for tare / cal only
@@ -62,6 +66,10 @@ class LoadCellManager {
   uint32_t _recoveries = 0;
   uint32_t _lastResetMs = 0;          // last automatic power-cycle (rate limit)
   bool _quietReset = false;            // suppress the per-reset log line
+  bool _track = false;
+  uint32_t _lastTrackMs = 0, _lastTrackSaveMs = 0, _lastTrackLogMs = 0;
+  float _trackedG = 0;                 // total drift removed since boot (grams)
+  bool _trackDirty = false;
   float _window[32];
   uint8_t _n = 0, _i = 0;
   bool _bootZeroDone = false;

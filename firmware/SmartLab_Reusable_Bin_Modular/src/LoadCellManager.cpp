@@ -129,6 +129,22 @@ void LoadCellManager::update() {
     }
     if (isnan(_lastStableG) || fabsf(g - _lastStableG) >= WEIGHT_CHANGE_THRESHOLD_G) _lastStableG = g;
   }
+  // 0.7 (2026-11-29 bench: the idle scale crept ~1 g/min): pull a slow creep back to the last settled level.
+  if (_track && _stable && !isnan(_lastStableG) && now - _lastTrackMs >= DRIFT_TRACK_EVERY_MS) {
+    _lastTrackMs = now;
+    float d = grams() - _lastStableG;
+    if (fabsf(d) >= 0.05f && fabsf(d) <= DRIFT_TRACK_BAND_G) {
+      _offset += (int32_t)lroundf(d * _factor);     // grams() is back at _lastStableG
+      _trackedG += d;
+      _trackDirty = true;
+    }
+  }
+  if (_trackDirty && now - _lastTrackLogMs >= DRIFT_TRACK_SAVE_MS) {
+    _lastTrackLogMs = now;
+    _trackDirty = false;
+    save();                                           // at most every DRIFT_TRACK_SAVE_MS (flash wear)
+    LOG("LOADCELL", "Drift tracking: %+.1f g removed since boot (zero saved)", _trackedG);
+  }
 }
 
 float LoadCellManager::grams() const {
