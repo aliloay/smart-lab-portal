@@ -714,3 +714,19 @@ def test_item_taken_while_returning_is_checked_out_to_the_same_person(client, db
     assert b.status == AssetStatus.CHECKED_OUT and b.holder_id == alice.id
     assert db.query(Alert).filter(Alert.title.like("%taken during a return%")).count() == 1
     assert db.query(Alert).filter(Alert.title.like("%does not match%")).count() == 0    # no false 'check weight'
+
+
+def test_several_different_items_are_each_booked_at_their_own_mass_without_false_alerts(
+        client, db, alice, lab, bin_node, device_headers):
+    esp = Asset(asset_tag="ESP-M", name="ESP32 1", lab_id=lab.id, bin_item=True, unit_mass_g=8.8, nfc_uid="04EE0000000C01")
+    bb = Asset(asset_tag="BB-M", name="Breadboard 1", lab_id=lab.id, bin_item=True, unit_mass_g=36.0, nfc_uid="04BB0000000C01")
+    db.add_all([esp, bb])
+    db.commit()
+    _inside(db, alice, lab)
+    cid = _take(client, db, alice, esp)
+    _done(client, device_headers, cid, 44.8, 0.0)                       # both came out (44.8 g)
+    db.expire_all()
+    txs = {t.asset_id: t for t in db.query(AssetTransaction).filter(AssetTransaction.action == "CHECKOUT")}
+    assert txs[esp.id].mass_delta_g == -8.8 and txs[bb.id].mass_delta_g == -36.0
+    assert db.get(Asset, bb.id).unit_mass_g == 36.0 and db.get(Asset, esp.id).unit_mass_g == 8.8   # nothing unlearned
+    assert db.query(Alert).filter(Alert.title.like("%does not match%")).count() == 0

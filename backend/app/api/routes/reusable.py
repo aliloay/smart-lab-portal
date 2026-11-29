@@ -89,7 +89,7 @@ def weight_check(expected_g: Optional[float], observed_g: Optional[float]) -> st
 
 
 def _weight(db: Session, a: Asset, device: Device, tx: AssetTransaction,
-            observed_g: Optional[float], what: str) -> str:
+            observed_g: Optional[float], what: str, learn: bool = True) -> str:
     """Record the load cell's verdict on a transaction; alert staff on a mismatch."""
     verdict = weight_check(a.unit_mass_g, observed_g)
     tx.mass_delta_g = None if observed_g is None else \
@@ -97,7 +97,7 @@ def _weight(db: Session, a: Asset, device: Device, tx: AssetTransaction,
     tx.weight_check = verdict
     if verdict == "LEARNED":
         a.unit_mass_g = round(observed_g, 1)
-    elif verdict == "MATCH" and observed_g is not None and a.unit_mass_g is not None:
+    elif learn and verdict == "MATCH" and observed_g is not None and a.unit_mass_g is not None:
         # 2026-11-29 (owner): keep learning - each matching weighing pulls the stored mass 30 % towards what the
         # scale saw, so a rough first value (e.g. 32.7 g for a 36 g breadboard) corrects itself in a few uses.
         a.unit_mass_g = round(0.7 * a.unit_mass_g + 0.3 * observed_g, 1)
@@ -171,6 +171,13 @@ def _never_in_bin(db: Session, a: Asset) -> bool:
         return False
     return db.scalar(select(AuditLog.id).where(AuditLog.action == "BIN_ITEM_PLACED", AuditLog.entity_type == "asset",
                                                AuditLog.entity_id == str(a.id)).limit(1)) is None
+
+
+def _hhmm(dt: datetime) -> str:
+    """Lab-local clock time for alert texts (the container runs in UTC)."""
+    from zoneinfo import ZoneInfo
+    from app.core.config import settings
+    return dt.astimezone(ZoneInfo(settings.LOCAL_TIMEZONE)).strftime("%H:%M")
 
 
 def best_subset(items: list, grams: float, max_k: int = 4) -> list:
@@ -719,7 +726,7 @@ def _complete_impl(req: CompleteReport, db: Session = Depends(get_db),
                         Asset.status == AssetStatus.AVAILABLE)).all(), -put_in)
                     what = ", ".join(f"{x.name} ({x.unit_mass_g:.0f} g)" for x in gone) or "unknown item(s)"
                     detail = (f"During a return scan of {scanned.name} the bin LOST {-put_in:.1f} g "
-                              f"(probably {what}) at {datetime.now(timezone.utc).astimezone().strftime('%H:%M')}. "
+                              f"(probably {what}) at {_hhmm(datetime.now(timezone.utc))}. "
                               "A tag names no person: check who was at the bin.")
                     db.add(Alert(lab_id=scanned.lab_id, device_id=device.id, severity=AlertSeverity.WARNING,
                                  title="Smart bin: item taken during a return scan", detail=detail))
@@ -791,7 +798,7 @@ def _complete_impl(req: CompleteReport, db: Session = Depends(get_db),
                 xt.weight_check, xt.mass_delta_g = "MATCH", -x.unit_mass_g
             names = ", ".join(f"{x.name} ({x.unit_mass_g:.0f} g)" for x in extra_taken)
             detail = (f"{who_.full_name if who_ else 'The holder'} returned {returned.name} and, with the lid still open, "
-                      f"took {names} at {now_.astimezone().strftime('%H:%M')}. Recorded as checked out to them.")
+                      f"took {names} at {_hhmm(now_)}. Recorded as checked out to them.")
             db.add(Alert(lab_id=a.lab_id, device_id=device.id, severity=AlertSeverity.INFO,
                          title="Smart bin: item taken during a return", detail=detail))
             db.add(AuditLog(actor_user_id=holder, action="BIN_TAKEN_DURING_RETURN", entity_type="asset",
@@ -896,13 +903,18 @@ def _checkout_complete_impl(req: CheckoutCompleteReport, db: Session = Depends(g
     for x in chosen[:k]:
         x.status, x.holder_id, x.checked_out_at = AssetStatus.CHECKED_OUT, user_id, now
         tx = _tx(db, x, user_id, "CHECKOUT", device, args.get("booking_id"))
-        v = _weight(db, x, device, tx, None if taken is None else taken / k, "CHECKOUT")
+        if swapped_note:              # 2026-11-30: the weight already named these items - book each at its own mass
+            tx.weight_check, tx.mass_delta_g = "MATCH", (-x.unit_mass_g if x.unit_mass_g is not None else None)
+            verdict = "MATCH"
+            continue
+        # several identical items share the drop evenly; only a one-item weighing teaches the stored mass
+        v = _weight(db, x, device, tx, None if taken is None else taken / k, "CHECKOUT", learn=(k == 1))
         verdict = "MISMATCH" if v == "MISMATCH" else v
     who = db.get(User, user_id)
     if swapped_note:
         taken_names = ", ".join(x.name for x in chosen[:k])
         detail = (f"{swapped_note} Recorded: {who.full_name if who else 'user ' + str(user_id)} took {taken_names} "
-                  f"at {now.astimezone().strftime('%H:%M')}.")
+                  f"at {_hhmm(now)}.")
         db.add(Alert(lab_id=a.lab_id, device_id=device.id, severity=AlertSeverity.WARNING,
                      title=f"Smart bin: other item taken than requested"[:128], detail=detail))
         db.add(AuditLog(actor_user_id=user_id, action="BIN_TAKE_OTHER_ITEM", entity_type="device",
