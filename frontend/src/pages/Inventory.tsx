@@ -12,7 +12,7 @@
  */
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { Boxes, Nfc, Package, Plus, Scale } from 'lucide-react'
-import { Asset, BinCalibration, BinItem, InventoryBin, InventoryTx, Lab, User, api } from '../lib/api'
+import { Asset, BinCalibration, BinItem, DeviceCommand, InventoryBin, InventoryTx, Lab, User, api } from '../lib/api'
 import { fmtDateTime, relative } from '../lib/time'
 import { useLiveMessages } from '../lib/live'
 import {
@@ -624,7 +624,9 @@ function BinItemList() {
     <section>
       <SectionTitle icon={<Nfc size={15} />}
         sub="Arduinos, breadboards, microcontrollers... each with an NFC sticker."
-        action={<button className="btn-primary btn-sm" onClick={() => setAdding(true)}><Plus size={14} /> Add bin item</button>}>
+        action={<div className="flex gap-2">
+          <TareReusableButton />
+          <button className="btn-primary btn-sm" onClick={() => setAdding(true)}><Plus size={14} /> Add bin item</button></div>}>
         Reusable items (smart bin)</SectionTitle>
       {!assets ? <Spinner /> : !assets.length
         ? <EmptyState icon={<Boxes size={18} />} title="No bin items yet"
@@ -650,6 +652,32 @@ function BinItemList() {
         {adding && <AddBinItem onDone={() => { setAdding(false); load() }} />}
       </Drawer>
     </section>
+  )
+}
+
+/** Zero the reusable bin's scale (owner 2026-11-29). The bin refuses unless it is empty and still. */
+function TareReusableButton() {
+  const [state, setState] = useState<{ busy: boolean; msg: string; bad: boolean }>({ busy: false, msg: '', bad: false })
+  async function tare() {
+    if (!window.confirm('Is the reusable bin EMPTY and the lid closed? The bin zeroes its scale.')) return
+    setState({ busy: true, msg: 'Asking the bin...', bad: false })
+    try {
+      const labs = await api.labs()
+      let c: DeviceCommand = await api.tareReusableBin(labs[0].id)
+      for (let i = 0; i < 30 && !['DONE', 'FAILED', 'EXPIRED', 'CANCELLED'].includes(c.status); i++) {
+        await new Promise(r => setTimeout(r, 1000))
+        c = await api.deviceCommand(c.id)
+      }
+      const ok = c.status === 'DONE'
+      setState({ busy: false, bad: !ok, msg: ok ? 'Scale zeroed.' : (c.message || `Not zeroed (${c.status.toLowerCase()}).`) })
+    } catch (e) { setState({ busy: false, bad: true, msg: e instanceof Error ? e.message : 'Failed' }) }
+  }
+  return (
+    <span className="flex items-center gap-2">
+      {state.msg && <span className={`text-[12px] ${state.bad ? 'text-bad-soft' : 'text-ok-soft'}`}>{state.msg}</span>}
+      <button className="btn-ghost btn-sm" disabled={state.busy} onClick={tare} title="Zero the bin's scale (bin empty)">
+        <Scale size={14} /> {state.busy ? 'Zeroing...' : 'Tare scale'}</button>
+    </span>
   )
 }
 

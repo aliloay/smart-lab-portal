@@ -224,6 +224,37 @@ def request_checkout(req: CheckoutRequest, db: Session = Depends(get_db),
     return {**cmds.out(c), "message": f"The bin opens - take one {kind_name(a.name).lower()}; the bin weighs to confirm."}
 
 
+# ------------------------------------------------------- staff: zero the scale ---
+TARE = "TARE"
+
+
+class TareRequest(BaseModel):
+    lab_id: int
+
+
+@router.post("/tare")
+def request_tare(req: TareRequest, db: Session = Depends(get_db), staff: User = Depends(require_staff)):
+    """Staff zero the reusable bin's load cell (owner 2026-11-29). The node refuses unless the reading is
+    settled and small (it can never zero a full bin), and reports DONE/FAILED on the command."""
+    node = bin_node(db, req.lab_id)
+    if node is None or not is_fresh(node, datetime.now(timezone.utc)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The smart bin is offline.")
+    cmds.expire_stale(db)
+    if cmds.active_for_device(db, node.id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The bin is busy with another request - try again in a minute.")
+    now = datetime.now(timezone.utc)
+    c = DeviceCommand(device_id=node.id, command=TARE, status="PENDING", args={"intent": "TARE"},
+                      requested_by_id=staff.id, created_at=now, expires_at=now + cmds.PICKUP_WINDOW)
+    db.add(c)
+    db.flush()
+    db.add(AuditLog(actor_user_id=staff.id, action="BIN_TARE_REQUESTED", entity_type="device",
+                    entity_id=str(node.id), detail={"command_id": c.id, "device": node.device_uid}))
+    cmds.publish_later(db, c)
+    db.commit()
+    cmds.flush_published(db)
+    return {**cmds.out(c), "message": "The bin zeroes its scale if it is empty and still."}
+
+
 # ------------------------------------------------- staff, on someone's behalf ---
 class StaffCheckout(BaseModel):
     asset_id: Optional[int] = None

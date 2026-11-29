@@ -509,3 +509,28 @@ def test_rejected_and_unknown_device_reports_publish_no_timing(client, arduino, 
 def test_timing_ring_is_bounded():
     from app.api.routes import reusable as rr
     assert rr._timings.maxlen == 200
+
+
+# ---- 2026-11-29: staff zero the bin's scale from the portal ----
+def test_staff_tare_queues_a_command_the_node_fetches_and_reports(client, db, staff, alice, lab, bin_node,
+                                                                  device_headers):
+    assert client.post("/api/reusable/tare", headers=auth_headers(client, alice.email),
+                       json={"lab_id": lab.id}).status_code == 403          # students cannot
+    h = auth_headers(client, staff.email)
+    r = client.post("/api/reusable/tare", headers=h, json={"lab_id": lab.id})
+    assert r.status_code == 200, r.text
+    cid = r.json()["id"]
+    assert client.post("/api/reusable/tare", headers=h, json={"lab_id": lab.id}).status_code == 409   # one at a time
+    n = client.get("/api/access/commands/next?device_uid=REUSE_BIN_1", headers=device_headers).json()
+    assert n["id"] == cid and n["command"] == "TARE"
+    p = client.post(f"/api/access/commands/{cid}/progress", headers=device_headers,
+                    json={"device_uid": "REUSE_BIN_1", "status": "DONE", "step": "ZEROED"})
+    assert p.status_code == 200
+    assert client.get(f"/api/device-commands/{cid}", headers=h).json()["status"] == "DONE"
+
+
+def test_tare_refused_when_the_bin_is_offline(client, db, staff, lab, bin_node):
+    bin_node.last_seen_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    db.commit()
+    r = client.post("/api/reusable/tare", headers=auth_headers(client, staff.email), json={"lab_id": lab.id})
+    assert r.status_code == 409 and "offline" in r.json()["detail"]

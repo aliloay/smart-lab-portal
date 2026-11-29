@@ -60,6 +60,8 @@ class LoadCellManager {
   uint8_t _gain = LOAD_CELL_GAIN_DEFAULT;
   uint8_t _junk = 0;                   // nonsense readings in a row
   uint32_t _recoveries = 0;
+  uint32_t _lastResetMs = 0;          // last automatic power-cycle (rate limit)
+  bool _quietReset = false;            // suppress the per-reset log line
   float _window[32];
   uint8_t _n = 0, _i = 0;
   bool _bootZeroDone = false;

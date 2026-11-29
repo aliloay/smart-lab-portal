@@ -228,6 +228,27 @@ void TransactionManager::idleTasks() {
     BinCommand c = _p.portal.nextCommand();
     if (_p.portal.reachable()) f.clear(FAULT_BACKEND_DOWN); else f.set(FAULT_BACKEND_DOWN);
     if (!c.present) return;
+    if (c.command == "TARE") {          // 2026-11-29: staff zero the scale from the portal (bin empty)
+      auto &s = _p.scale;
+      float g = s.grams();
+      if (!s.available() || !s.calibrated()) {
+        _p.portal.commandStatus(c.id, "FAILED", "NO_SCALE", "The bin's scale is not answering or not calibrated");
+      } else if (!s.stable() || isnan(g)) {
+        _p.portal.commandStatus(c.id, "FAILED", "NOT_STILL", "The reading is not settled - keep the bin still and try again");
+      } else if (fabsf(g) > PORTAL_TARE_MAX_G) {
+        char m[96];
+        snprintf(m, sizeof m, "%.0f g on the scale - empty the bin first (limit %.0f g)", g, PORTAL_TARE_MAX_G);
+        _p.portal.commandStatus(c.id, "FAILED", "NOT_EMPTY", m);
+      } else {
+        _p.lcd.show("ZEROING SCALE", "Do not touch");
+        bool ok = s.tare();
+        LOG("LOADCELL", "Portal tare: %s (was %.1f g)", ok ? "zeroed" : "failed", g);
+        _p.portal.commandStatus(c.id, ok ? "DONE" : "FAILED", ok ? "ZEROED" : "TARE_FAILED",
+                                ok ? "Scale zeroed" : "The scale did not give a steady reading");
+        _p.lcd.flash(ok ? "SCALE ZEROED" : "ZERO FAILED", "");
+      }
+      return;
+    }
     if (c.command != "OPEN_LID") {
       _p.portal.commandStatus(c.id, "FAILED", "UNKNOWN_COMMAND", "Not a bin request");
       return;

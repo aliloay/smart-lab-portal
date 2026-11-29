@@ -75,11 +75,20 @@ void LoadCellManager::update() {
   // has to type hxreset - and keep those values out of the average.
   int32_t code = (int32_t)v;
   if (code == -1 || code == 0 || code == -8388608) {
+    // 2026-11-29: at most one power-cycle per HX711_RESET_GAP_MS, and the log line only for the first few and then
+    // every 30th. Before, a dead HX711 was reset ~50x a second with a log line each time (7433 in 2 min on the
+    // bench); that starved loop(), so the servo's closing sweep moved in visible jerks.
     if (++_junk >= 3) {
       _junk = 0;
-      _recoveries++;
-      LOG("ERROR", "HX711 returned nonsense 3x - power-cycling it (recovery #%lu)", (unsigned long)_recoveries);
-      hxReset();
+      if (now - _lastResetMs >= HX711_RESET_GAP_MS) {
+        _lastResetMs = now;
+        _recoveries++;
+        _quietReset = !(_recoveries <= 5 || _recoveries % 30 == 0);
+        if (!_quietReset)
+          LOG("ERROR", "HX711 returned nonsense 3x - power-cycling it (recovery #%lu)", (unsigned long)_recoveries);
+        hxReset();
+        _quietReset = false;
+      }
     }
     _lastSampleMs = now;
     return;
@@ -233,7 +242,7 @@ void LoadCellManager::hxReset() {
   _hx.set_gain(_gain == 64 ? HX711_CHANNEL_A_GAIN_64 : HX711_CHANNEL_A_GAIN_128, false);
   _n = 0; _stable = false; _calmSinceMs = 0;
   _lastSampleMs = millis();
-  LOG("LOADCELL", "HX711 power-cycled (PD_SCK high 2 ms, then low)");
+  if (!_quietReset) LOG("LOADCELL", "HX711 power-cycled (PD_SCK high 2 ms, then low)");
 }
 
 void LoadCellManager::rawLog(uint8_t n) {
