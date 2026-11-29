@@ -415,6 +415,55 @@ def assign_tag(asset_id: int, req: AssignTag, db: Session = Depends(get_db),
     return {"asset_id": a.id, "asset_tag": a.asset_tag, "nfc_uid": a.nfc_uid}
 
 
+ENROLL_TAG = "ENROLL_TAG"
+
+
+@router.post("/assets/{asset_id}/enroll-tag")
+def enroll_tag(asset_id: int, db: Session = Depends(get_db), staff: User = Depends(require_staff)):
+    """Guided tagging (owner 2026-11-29, like the door's card enrolment): the bin's LCD asks for the item's tag,
+    reads it and reports the UID; enroll_tag_done() stores it on the item."""
+    a = db.get(Asset, asset_id)
+    if a is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found")
+    node = bin_node(db, a.lab_id)
+    if node is None or not is_fresh(node, datetime.now(timezone.utc)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The smart bin is offline.")
+    cmds.expire_stale(db)
+    if cmds.active_for_device(db, node.id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The bin is busy with another request - try again in a minute.")
+    now = datetime.now(timezone.utc)
+    c = DeviceCommand(device_id=node.id, command=ENROLL_TAG, status="PENDING",
+                      args={"asset_id": a.id, "asset_tag": a.asset_tag, "display_name": a.name[:32]},
+                      requested_by_id=staff.id, created_at=now, expires_at=now + cmds.PICKUP_WINDOW)
+    db.add(c)
+    db.flush()
+    cmds.publish_later(db, c)
+    db.commit()
+    cmds.flush_published(db)
+    return {**cmds.out(c), "message": f"Hold the tag for {a.name} at the bin's reader."}
+
+
+def enroll_tag_done(db: Session, c: DeviceCommand, uid: str, device: Device) -> None:
+    """The bin read a tag for an ENROLL_TAG command: put it on the item, unless another item already has it."""
+    a = db.get(Asset, (c.args or {}).get("asset_id"))
+    if a is None or not uid:
+        c.status, c.message = "FAILED", "No item or no tag"
+        return
+    u = norm_uid(uid)
+    other = db.scalar(select(Asset).where(Asset.nfc_uid == u, Asset.id != a.id))
+    if other is not None:
+        c.status, c.message = "FAILED", f"This tag is already on {other.asset_tag} ({other.name})."
+        return
+    a.nfc_uid = u
+    c.message = f"Tag {u} saved on {a.asset_tag}."
+    db.add(AuditLog(actor_user_id=c.requested_by_id, action="ASSET_TAG_ASSIGNED", entity_type="asset",
+                    entity_id=str(a.id), detail={"nfc_uid": u, "via": "bin scan", "device": device.device_uid,
+                                                 "command_id": c.id}))
+    for k, v in list(_last_unknown.items()):
+        if v["nfc_uid"] == u:
+            _last_unknown.pop(k)
+
+
 @router.post("/assets/{asset_id}/remove")
 def remove_from_bin(asset_id: int, db: Session = Depends(get_db), staff: User = Depends(require_staff)):
     """Take an item out of the smart bin for good (owner 2026-11-29: "delete item"). Never a row delete: the item

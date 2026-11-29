@@ -232,6 +232,28 @@ void TransactionManager::idleTasks() {
     BinCommand c = _p.portal.nextCommand();
     if (_p.portal.reachable()) f.clear(FAULT_BACKEND_DOWN); else f.set(FAULT_BACKEND_DOWN);
     if (!c.present) return;
+    if (c.command == "ENROLL_TAG") {    // 0.8: staff tag an item; the LCD guides, like the door's card enrolment
+      String name = c.assetName.length() ? c.assetName : c.assetTag;
+      _p.portal.commandStatus(c.id, "RUNNING", "WAIT_TAG", "Hold the tag at the bin's reader");
+      _p.lcd.show("SCAN TAG FOR", name.substring(0, 16));
+      LOG("NFC", "Enrolment: waiting %lu s for the tag of %s", (unsigned long)(ENROLL_TAG_TIMEOUT_MS / 1000), name.c_str());
+      NfcScan s;
+      bool got = false;
+      uint32_t t0 = millis();
+      while (millis() - t0 < ENROLL_TAG_TIMEOUT_MS) {
+        if (_p.nfc.poll(&s)) { got = true; break; }
+        delay(30);
+      }
+      if (got) {
+        LOG("NFC", "Enrolment: tag %s read for %s", s.uid.c_str(), name.c_str());
+        _p.portal.commandStatus(c.id, "DONE", "TAG_READ", "Tag read", s.uid.c_str());
+        _p.lcd.flash("TAG SAVED", name.substring(0, 16));
+      } else {
+        _p.portal.commandStatus(c.id, "FAILED", "NO_TAG", "No tag was held at the reader within 30 s");
+        _p.lcd.flash("NO TAG READ", "Try again");
+      }
+      return;
+    }
     if (c.command == "TARE") {          // 2026-11-29: staff zero the scale from the portal (bin empty)
       auto &s = _p.scale;
       float g = s.grams();

@@ -730,6 +730,21 @@ function AssignTag({ asset, onDone }: { asset: Asset; onDone: () => void }) {
     if (last) { setUid(last.nfc_uid); setHint(`Scanned at ${last.device_uid} ${relative(last.at)}.`) }
     else setHint('No unknown tag scanned yet - hold the sticker at the bin reader first.')
   }
+  const [scanning, setScanning] = useState(false)
+  // Guided (owner 2026-11-29, like the door's card enrolment): the bin's LCD says SCAN TAG FOR <item>.
+  async function scanAtBin() {
+    setError(''); setScanning(true); setHint('Look at the bin: hold the tag at its reader when it says SCAN TAG FOR.')
+    try {
+      let c: DeviceCommand = await api.enrollBinTag(asset.id)
+      for (let i = 0; i < 45 && !['DONE', 'FAILED', 'EXPIRED', 'CANCELLED'].includes(c.status); i++) {
+        await new Promise(r => setTimeout(r, 1000))
+        c = await api.deviceCommand(c.id)
+      }
+      if (c.status === 'DONE') { onDone(); return }
+      setError(c.message || `Not saved (${c.status.toLowerCase()}).`); setHint('')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed'); setHint('') }
+    finally { setScanning(false) }
+  }
   async function save(e: FormEvent) {
     e.preventDefault(); setError('')
     try { await api.assignTag(asset.id, uid.trim() || null); onDone() }
@@ -738,13 +753,16 @@ function AssignTag({ asset, onDone }: { asset: Asset; onDone: () => void }) {
   return (
     <form onSubmit={save} className="space-y-3">
       {error && <ErrorBanner message={error} />}
-      <p className="text-[12.5px] text-slate-400">Stick an NTAG213 on {asset.name}, hold it at the smart bin's reader
-        (the bin shows UNKNOWN TAG), then use it here. The tag identifies the item; it authenticates nobody.</p>
+      <p className="text-[12.5px] text-slate-400">Stick an NTAG213 on {asset.name} (not on metal or a circuit board:
+        use a plastic tab). The tag identifies the item; it authenticates nobody.</p>
+      <button type="button" className="btn-primary w-full" disabled={scanning} onClick={scanAtBin}>
+        {scanning ? 'Waiting for the tag at the bin...' : 'Scan at the bin'}</button>
+      <p className="text-[11.5px] text-slate-500">Or type the UID / use the last unknown tag:</p>
       <Field label="Tag UID (hex)"><input className="input mono" value={uid} onChange={e => setUid(e.target.value)}
         placeholder="04A1B2C3D4E5F6" /></Field>
       <button type="button" className="btn-ghost btn-sm" onClick={useLast}>Use last scanned unknown tag</button>
       {hint && <p className="text-[12px] text-slate-400">{hint}</p>}
-      <button className="btn-primary w-full">{uid.trim() ? 'Save tag' : 'Remove tag'}</button>
+      <button className="btn-ghost w-full" disabled={scanning}>{uid.trim() ? 'Save typed tag' : 'Remove tag'}</button>
     </form>
   )
 }

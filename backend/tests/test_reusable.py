@@ -552,3 +552,28 @@ def test_checked_out_item_cannot_be_removed(client, db, staff, arduino):
     db.commit()
     r = client.post(f"/api/reusable/assets/{arduino.id}/remove", headers=auth_headers(client, staff.email))
     assert r.status_code == 409
+
+
+def test_guided_tag_enrolment_saves_the_scanned_tag(client, db, staff, lab, bin_node, arduino, breadboard,
+                                                     device_headers):
+    h = auth_headers(client, staff.email)
+    arduino.nfc_uid = None
+    db.commit()
+    cid = client.post(f"/api/reusable/assets/{arduino.id}/enroll-tag", headers=h).json()["id"]
+    n = client.get("/api/access/commands/next?device_uid=REUSE_BIN_1", headers=device_headers).json()
+    assert n["command"] == "ENROLL_TAG" and n["asset_tag"] == arduino.asset_tag and n["display_name"]
+    client.post(f"/api/access/commands/{cid}/progress", headers=device_headers,
+                json={"device_uid": "REUSE_BIN_1", "status": "DONE", "uid": "04aabbccddee11"})
+    db.refresh(arduino)
+    assert arduino.nfc_uid == "04AABBCCDDEE11"
+    assert client.get(f"/api/device-commands/{cid}", headers=h).json()["status"] == "DONE"
+    # the breadboard's tag cannot be put on the arduino as well
+    db.refresh(breadboard)
+    cid2 = client.post(f"/api/reusable/assets/{arduino.id}/enroll-tag", headers=h).json()["id"]
+    client.get("/api/access/commands/next?device_uid=REUSE_BIN_1", headers=device_headers)
+    client.post(f"/api/access/commands/{cid2}/progress", headers=device_headers,
+                json={"device_uid": "REUSE_BIN_1", "status": "DONE", "uid": breadboard.nfc_uid})
+    r = client.get(f"/api/device-commands/{cid2}", headers=h).json()
+    assert r["status"] == "FAILED" and breadboard.asset_tag in r["message"]
+    db.refresh(arduino)
+    assert arduino.nfc_uid == "04AABBCCDDEE11"

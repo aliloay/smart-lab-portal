@@ -44,7 +44,7 @@ class BackendClient {
   CompleteReply returnDone(const String &uid, bool lidOpened, bool lidClosed,
                            float beforeG, float afterG, const String &extraJson);
   BinCommand nextCommand();
-  void commandStatus(long id, const char *status, const char *step, const char *message);
+  void commandStatus(long id, const char *status, const char *step, const char *message, const char *uid = nullptr);
   // Checkout by weight: the bin weighed before and after (the portal decides).
   CompleteReply checkoutDone(long commandId, bool lidOpened, bool lidClosed, float beforeG, float afterG);
   // A settled change nobody requested (staff are alerted).

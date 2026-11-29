@@ -113,12 +113,12 @@ BinCommand BackendClient::nextCommand() {
   JsonVariantConst args = d["args"];
   c.intent = args["intent"] | (d["intent"] | "");
   c.assetTag = args["asset_tag"] | (d["asset_tag"] | "");
-  c.assetName = args["asset_name"] | "";
+  c.assetName = args["asset_name"] | (d["display_name"] | "");
   LOG("BACKEND", "command #%ld %s %s %s", c.id, c.command.c_str(), c.intent.c_str(), c.assetTag.c_str());
   return c;
 }
 
-void BackendClient::commandStatus(long id, const char *status, const char *step, const char *message) {
+void BackendClient::commandStatus(long id, const char *status, const char *step, const char *message, const char *uid) {
   char path[96];
   snprintf(path, sizeof(path), PATH_COMMAND_STATUS, id);
   JsonDocument d;
@@ -126,6 +126,7 @@ void BackendClient::commandStatus(long id, const char *status, const char *step,
   d["status"] = status;
   d["step"] = step;
   d["message"] = message;
+  if (uid) d["uid"] = uid;                      // ENROLL_TAG: the tag the bin read
   String body;
   serializeJson(d, body);
   int code;
