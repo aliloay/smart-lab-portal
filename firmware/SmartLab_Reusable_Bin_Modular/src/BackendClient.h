@@ -35,6 +35,7 @@ struct HeartbeatInfo {
   bool hx711, calibrated, pn532, lcd, reedFitted, servoCalibrated, servoLocked;
   int lidState;               // 0 unknown, 1 open, 2 closed
   const char *rfidStatus, *mode, *fault;
+  float weightG;              // 0.9: settled grams now (NAN = not settled); the portal compares it with the records
 };
 
 class BackendClient {

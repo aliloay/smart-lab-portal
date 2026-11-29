@@ -53,6 +53,7 @@ bool BackendClient::heartbeat(const HeartbeatInfo &i) {
   c["rfid"] = i.rfidStatus;
   c["mode"] = i.mode;
   c["fault"] = i.fault;
+  if (isnan(i.weightG)) c["weight_g"] = nullptr; else c["weight_g"] = roundf(i.weightG * 10.0f) / 10.0f;
   String body;
   serializeJson(d, body);
   int code;

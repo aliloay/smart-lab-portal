@@ -577,3 +577,29 @@ def test_guided_tag_enrolment_saves_the_scanned_tag(client, db, staff, lab, bin_
     assert r["status"] == "FAILED" and breadboard.asset_tag in r["message"]
     db.refresh(arduino)
     assert arduino.nfc_uid == "04AABBCCDDEE11"
+
+
+def test_new_item_first_scan_adds_it_to_the_bin_and_learns_the_mass(client, db, lab, bin_node, device_headers):
+    esp = Asset(asset_tag="ESP32-001", name="ESP32 1", lab_id=lab.id, nfc_uid="04E5E5E5E5E5E5", bin_item=True)
+    db.add(esp)
+    db.commit()
+    r = _scan(client, device_headers, "04E5E5E5E5E5E5")
+    assert r["action"] == "OPEN_FOR_RETURN" and r["lcd2"] == "ADDING TO BIN"
+    done = client.post("/api/reusable/complete", headers=device_headers, json={
+        "device_uid": "REUSE_BIN_1", "nfc_uid": "04E5E5E5E5E5E5", "lid_opened": True, "lid_closed": True,
+        "mass_before_g": 100.0, "mass_after_g": 107.6}).json()
+    assert done["recorded"] is True
+    db.refresh(esp)
+    assert esp.unit_mass_g == 7.6 and esp.status == AssetStatus.AVAILABLE
+    # now it is in the bin: a second scan does not open the lid again (taking goes through the portal)
+    assert _scan(client, device_headers, "04E5E5E5E5E5E5")["action"] == "NOT_ALLOWED"
+
+
+def test_reconcile_names_the_item_the_weight_says_is_missing(client, db, staff, lab, bin_node):
+    for tag, name, m in (("BB-1", "Breadboard 1", 36.0), ("ESP-1", "ESP32 1", 7.6), ("BAT-1", "Battery 1", 30.0)):
+        db.add(Asset(asset_tag=tag, name=name, lab_id=lab.id, bin_item=True, unit_mass_g=m))
+    bin_node.component_state = {"reusable_bin": True, "weight_g": 66.3}     # 73.6 expected: the ESP32 is out
+    db.commit()
+    r = client.get(f"/api/reusable/reconcile?lab_id={lab.id}", headers=auth_headers(client, staff.email)).json()
+    assert r["expected_g"] == 73.6 and r["missing_g"] == 7.3
+    assert [c["asset_tag"] for c in r["candidates"]] == ["ESP-1"]

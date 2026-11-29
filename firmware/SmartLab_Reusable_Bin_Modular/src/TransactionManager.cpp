@@ -184,7 +184,10 @@ void TransactionManager::update() {
 
     case BinState::TRANSACTION_VERIFIED:
     case BinState::TRANSACTION_FAILED:
-      if (el >= LCD_MESSAGE_MS) go(BinState::IDLE);
+      if (el >= LCD_MESSAGE_MS) {
+        go(BinState::IDLE);
+        _lastHeartbeatMs = millis() - HEARTBEAT_MS + 3000;   // 0.9: new weight to the portal ~3 s after a cycle
+      }
       break;
 
     default: break;
@@ -385,7 +388,8 @@ void TransactionManager::heartbeat() {
   HeartbeatInfo h{_p.scale.available(), _p.scale.calibrated(), _p.nfc.available(), _p.lcd.available(),
                   _p.lid.fitted(), _p.servo.calibrated(), _p.servo.lockedOut(),
                   _p.lid.state() == LidState::LID_OPEN ? 1 : _p.lid.state() == LidState::LID_CLOSED ? 2 : 0,
-                  rfidStatusName(_p.rfid.status()), "FULL_SYSTEM_MODE", _p.faults.firstName()};
+                  rfidStatusName(_p.rfid.status()), "FULL_SYSTEM_MODE", _p.faults.firstName(),
+                  _p.scale.stableGrams()};
   bool ok = _p.portal.heartbeat(h);
   if (ok) _p.faults.clear(FAULT_BACKEND_DOWN); else _p.faults.set(FAULT_BACKEND_DOWN);
 }

@@ -152,7 +152,7 @@ const char *const PATH_RFID_INVENTORY = "";   // no portal endpoint yet: invento
 
 const char *const DEVICE_ID = "REUSE_BIN_1";
 const char *const LAB_ID    = "LAB_01";       // Robotics Lab (the breadboards are lab 1 items)
-const char *const FIRMWARE_VERSION = "reuse-mod-0.8";   // 0.8 (29 Nov): guided tag enrolment (ENROLL_TAG); 0.7: idle drift tracking, no heartbeat while the servo moves; 0.6: portal TARE, HX711 reset rate limit;   // 0.2: smooth opening sweep, Wi-Fi sleep off; 0.3 (17 Nov): faster sweeps
+const char *const FIRMWARE_VERSION = "reuse-mod-0.9";   // 0.9 (29 Nov): weight in the heartbeat; 0.8: guided tag enrolment (ENROLL_TAG); 0.7: idle drift tracking, no heartbeat while the servo moves; 0.6: portal TARE, HX711 reset rate limit;   // 0.2: smooth opening sweep, Wi-Fi sleep off; 0.3 (17 Nov): faster sweeps
 // Fixed address on the Smart_Lab router (as the old bin firmware: .154).
 #define USE_STATIC_IP 1
 constexpr uint8_t STATIC_IP[4] = {192, 168, 1, 154}, GATEWAY_IP[4] = {192, 168, 1, 1},

@@ -158,6 +158,17 @@ def kind_name(name: str) -> str:
     return re.sub(r"\s*#?\d+$", "", name).strip() or name
 
 
+def _never_in_bin(db: Session, a: Asset) -> bool:
+    """A new item that has never gone into the bin (owner 2026-11-29): its first tag scan opens the lid to ADD it."""
+    if a.status != AssetStatus.AVAILABLE or not a.bin_item or a.unit_mass_g is not None:
+        return False
+    if db.scalar(select(AssetTransaction.id).where(AssetTransaction.asset_id == a.id,
+                                                   AssetTransaction.source == "BIN").limit(1)) is not None:
+        return False
+    return db.scalar(select(AuditLog.id).where(AuditLog.action == "BIN_ITEM_PLACED", AuditLog.entity_type == "asset",
+                                               AuditLog.entity_id == str(a.id)).limit(1)) is None
+
+
 def _swapped_for(db: Session, a: Asset) -> Optional[Asset]:
     """The bin holds interchangeable items and a checkout is confirmed by weight,
     so the item picked in the portal may not be the one physically taken. A tag
@@ -335,6 +346,33 @@ def staff_return(req: StaffReturn, db: Session = Depends(get_db),
                body=f"{a.name} was recorded as returned by {staff.full_name}.", link=f"/labs/{a.lab_id}")
     db.commit()
     return {"asset_id": a.id, "status": a.status.value}
+
+
+@router.get("/reconcile")
+def reconcile(lab_id: int, db: Session = Depends(get_db), _: User = Depends(require_staff)):
+    """What the bin weighs now vs what the records say is inside (owner 2026-11-29): a gap names the likely
+    item(s). Advice for staff only - nothing is changed. The scale is zeroed with the empty container."""
+    node = bin_node(db, lab_id)
+    w = (node.component_state or {}).get("weight_g") if node else None
+    inside = db.scalars(select(Asset).where(Asset.lab_id == lab_id, Asset.bin_item.is_(True),
+                                            Asset.status == AssetStatus.AVAILABLE)).all()
+    known = [a for a in inside if a.unit_mass_g is not None]
+    expected = round(sum(a.unit_mass_g for a in known), 1)
+    out = {"weight_g": w, "expected_g": expected, "unknown_mass": [a.asset_tag for a in inside if a.unit_mass_g is None],
+           "missing_g": None, "extra_g": None, "candidates": [],
+           "online": bool(node and is_fresh(node, datetime.now(timezone.utc)))}
+    if not isinstance(w, (int, float)):
+        return out
+    gap = round(expected - w, 1)
+    if gap >= MIN_ITEM_G + 1:                       # lighter than recorded: something is out
+        out["missing_g"] = gap
+        tol = lambda m: max(TOLERANCE_G, TOLERANCE_FRACTION * m)
+        out["candidates"] = [{"asset_id": a.id, "asset_tag": a.asset_tag, "name": a.name, "mass_g": a.unit_mass_g}
+                             for a in sorted(known, key=lambda a: abs(a.unit_mass_g - gap))
+                             if abs(a.unit_mass_g - gap) <= tol(a.unit_mass_g)][:5]
+    elif gap <= -(MIN_ITEM_G + 1):
+        out["extra_g"] = -gap
+    return out
 
 
 @router.get("/items")
@@ -547,6 +585,10 @@ def _scan_impl(req: ScanReport, db: Session = Depends(get_db),
         db.commit()
         return {"action": "OPEN_FOR_RETURN", "asset_tag": a.asset_tag, "asset_name": a.name,
                 "lcd1": a.asset_tag[:16], "lcd2": "RETURNING..."}
+    if _never_in_bin(db, a):
+        db.commit()
+        return {"action": "OPEN_FOR_RETURN", "asset_tag": a.asset_tag, "asset_name": a.name,
+                "lcd1": a.asset_tag[:16], "lcd2": "ADDING TO BIN"}
     db.commit()
     return {"action": "NOT_ALLOWED", "lcd1": a.asset_tag[:16],
             "lcd2": "TAKE VIA PORTAL" if a.status == AssetStatus.AVAILABLE
@@ -573,6 +615,22 @@ def _complete_impl(req: CompleteReport, db: Session = Depends(get_db),
     if device is None or a is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown device or item")
     scanned = returned = a
+    if _swapped_for(db, a) is None and _never_in_bin(db, a):
+        if not req.lid_opened:
+            return {"recorded": False, "lcd1": "LID DID NOT OPEN", "lcd2": "CALL STAFF"}
+        put_in = (req.mass_after_g - req.mass_before_g
+                  if req.mass_before_g is not None and req.mass_after_g is not None else None)
+        if put_in is not None and put_in >= MIN_ITEM_G:
+            a.unit_mass_g = round(put_in, 1)
+        a.bin_item = True
+        db.add(AuditLog(actor_user_id=None, action="BIN_ITEM_PLACED", entity_type="asset", entity_id=str(a.id),
+                        detail={"asset_tag": a.asset_tag, "mass_g": a.unit_mass_g, "device": device.device_uid}))
+        log_event(db, EventType.ASSET_RETURN, lab_id=a.lab_id, user_id=None,
+                  message=f"{a.name} added to the smart bin"
+                          + (f" ({a.unit_mass_g:.1f} g learned)" if a.unit_mass_g else " (not weighed)"))
+        db.commit()
+        return {"recorded": True, "lcd1": a.asset_tag[:16],
+                "lcd2": f"ADDED {a.unit_mass_g:.0f} G"[:16] if a.unit_mass_g else "ADDED TO BIN"}
     if a.status != AssetStatus.CHECKED_OUT:
         a = _swapped_for(db, scanned)
         if a is None:
@@ -583,6 +641,8 @@ def _complete_impl(req: CompleteReport, db: Session = Depends(get_db),
                   if req.mass_before_g is not None and req.mass_after_g is not None else None)
         if put_in is None or put_in < MIN_ITEM_G:
             return {"recorded": False, "lcd1": scanned.asset_tag[:16], "lcd2": "ALREADY IN"}
+        if scanned.unit_mass_g is None:      # it went in: learn its own mass (also: no longer a "new" item)
+            scanned.unit_mass_g = round(put_in, 1)
         # The person had the scanned one; the record said the other: the open
         # checkout is closed by this return, and staff are told about the swap.
         note = (f"{scanned.name} was returned while {a.name} was recorded as taken - "

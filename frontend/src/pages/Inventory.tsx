@@ -535,6 +535,7 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
   const [asset, setAsset] = useState('')
   const [picked, setPicked] = useState<number[]>([])
   const [person, setPerson] = useState('')
+  const [who, setWho] = useState('')               // type to find the person (owner 2026-11-29)
   const [note, setNote] = useState('')
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
@@ -586,11 +587,20 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
             {list.map(i => <option key={i.id} value={i.id}>
               {i.asset_tag} · {i.name}{i.holder ? ` · with ${i.holder}` : ''}</option>)}
           </select></Field>}
-        {mode === 'take' && <Field label="For">
-          <select className="input" required value={person} onChange={e => setPerson(e.target.value)}>
-            <option value="">Choose a person…</option>
-            {people.filter(p => p.is_active !== false).map(p => <option key={p.id} value={p.id}>{p.full_name} · {p.email}</option>)}
-          </select></Field>}
+        {mode === 'take' && (() => {
+          const q = who.trim().toLowerCase()
+          const found = people.filter(p => p.is_active !== false && (!q || `${p.full_name} ${p.email} ${p.role}`.toLowerCase().includes(q)))
+          return <Field label="For">
+            <input className="input mb-2" autoComplete="off" placeholder="Type a name, email or role (student, staff, admin)..."
+              value={who} onChange={e => { setWho(e.target.value); const v = e.target.value.trim().toLowerCase()
+                const m = people.filter(p => p.is_active !== false && v && `${p.full_name} ${p.email} ${p.role}`.toLowerCase().includes(v))
+                if (m.length === 1) setPerson(String(m[0].id)) }} />
+            <select className="input" required value={person} onChange={e => setPerson(e.target.value)}
+              size={Math.min(6, Math.max(2, found.length + 1))}>
+              <option value="">{found.length ? `Choose (${found.length})…` : 'Nobody matches'}</option>
+              {found.slice(0, 50).map(p => <option key={p.id} value={p.id}>{p.full_name} · {p.role.toLowerCase().replace('_', ' ')} · {p.email}</option>)}
+            </select></Field>
+        })()}
         {mode === 'return' && <Field label="Note (optional)">
           <input className="input" maxLength={255} value={note} onChange={e => setNote(e.target.value)}
             placeholder="e.g. lid sensor fault - item put back by hand" /></Field>}
@@ -628,10 +638,14 @@ function BinItemList() {
     await api.removeBinItem(a.id).catch(e => window.alert(e.message))
     load()
   }
+  // Weight vs records (owner 2026-11-29): what the bin weighs now, what should be inside, what is likely out.
+  const [rec, setRec] = useState<Awaited<ReturnType<typeof api.binReconcile>> | null>(null)
   // Only what is kept in the smart bin - not fixed lab equipment.
   const load = useCallback(() => {
     api.assets().then(a => setAssets(a.filter(x => x.bin_item || x.nfc_uid))).catch(() => setAssets([]))
+    api.labs().then(ls => ls[0] && api.binReconcile(ls[0].id)).then(r => r && setRec(r)).catch(() => {})
   }, [])
+  useEffect(() => { const t = visibleInterval(load, 10000); return () => window.clearInterval(t) }, [load])
   useEffect(load, [load])
   return (
     <section>
@@ -641,6 +655,16 @@ function BinItemList() {
           <TareReusableButton />
           <button className="btn-primary btn-sm" onClick={() => setAdding({ collection: '', kind: '' })}><Plus size={14} /> New bin</button></div>}>
         Reusable items (smart bin)</SectionTitle>
+      {rec && rec.weight_g != null && <div className={`card px-4 py-2.5 mb-4 text-[12.5px] ${rec.missing_g ? 'border-warn/40' : ''}`}>
+        <span className="text-slate-300">Bin weighs <b className="text-white tnum">{rec.weight_g.toFixed(1)} g</b> · records say{' '}
+          <span className="tnum">{rec.expected_g.toFixed(1)} g</span> inside</span>
+        {rec.missing_g ? <span className="text-warn-soft"> · about {rec.missing_g.toFixed(1)} g missing{rec.candidates.length
+          ? `: probably ${rec.candidates.map(c => `${c.name} (${c.mass_g.toFixed(0)} g)`).join(' or ')}` : ' (no single item matches)'}.
+          It was taken without the portal - scan its tag at the bin to put it back.</span>
+          : rec.extra_g ? <span className="text-warn-soft"> · {rec.extra_g.toFixed(1)} g more than recorded (something put in by hand?)</span>
+          : <span className="text-ok-soft"> · matches</span>}
+        {rec.unknown_mass.length > 0 && <span className="text-slate-500"> · not weighed yet: {rec.unknown_mass.join(', ')}</span>}
+      </div>}
       {!assets ? <Spinner /> : !assets.length
         ? <EmptyState icon={<Boxes size={18} />} title="No bin items yet"
             detail="New bin: a collection in the smart bin (e.g. Engineering), its first type (e.g. Breadboard) and item, each item with an NFC sticker." />
