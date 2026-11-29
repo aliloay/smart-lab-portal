@@ -327,7 +327,7 @@ def test_returning_the_other_identical_item_closes_the_open_checkout(client, db,
     assert db.get(Asset, breadboard.id).status == AssetStatus.AVAILABLE
     assert any("returned for" in n.title for n in db.query(Notification).filter_by(user_id=staff.id))
     # Nothing out any more: the same tag again is refused.
-    assert _scan(client, device_headers, breadboard.nfc_uid)["action"] == "NOT_ALLOWED"
+    assert _scan(client, device_headers, breadboard.nfc_uid)["action"] == "OPEN_FOR_RETURN"   # 2026-11-29: any tag opens; the weight decides
 
 
 def test_staff_take_for_someone_outside_their_booking(client, db, staff, alice, lab, bin_node,
@@ -592,7 +592,7 @@ def test_new_item_first_scan_adds_it_to_the_bin_and_learns_the_mass(client, db, 
     db.refresh(esp)
     assert esp.unit_mass_g == 7.6 and esp.status == AssetStatus.AVAILABLE
     # now it is in the bin: a second scan does not open the lid again (taking goes through the portal)
-    assert _scan(client, device_headers, "04E5E5E5E5E5E5")["action"] == "NOT_ALLOWED"
+    assert _scan(client, device_headers, "04E5E5E5E5E5E5")["action"] == "OPEN_FOR_RETURN"
 
 
 def test_reconcile_names_the_item_the_weight_says_is_missing(client, db, staff, lab, bin_node):
@@ -617,7 +617,7 @@ def test_items_taken_out_by_hand_can_be_returned_by_scan(client, db, staff, lab,
                 json={"device_uid": "REUSE_BIN_1", "delta_g": -8.8, "mass_g": 66.5})
     r = client.get(f"/api/reusable/reconcile?lab_id={lab.id}", headers=auth_headers(client, staff.email)).json()
     assert [x["asset_tag"] for x in r["out_by_weight"]] == ["ESP-1"]
-    assert _scan(client, device_headers, "04B1B1B1B1B1B1")["action"] == "NOT_ALLOWED"     # still inside
+    assert _scan(client, device_headers, "04B1B1B1B1B1B1")["action"] == "OPEN_FOR_RETURN"   # inside, but a scan may open (weight decides)
     assert _scan(client, device_headers, "04E1E1E1E1E1E1")["action"] == "OPEN_FOR_RETURN"
     done = client.post("/api/reusable/complete", headers=device_headers, json={
         "device_uid": "REUSE_BIN_1", "nfc_uid": "04E1E1E1E1E1E1", "lid_opened": True, "lid_closed": True,
@@ -665,7 +665,7 @@ def test_either_identical_item_can_be_returned_and_masses_keep_learning(client, 
                 json={"device_uid": "REUSE_BIN_1", "delta_g": -8.8, "mass_g": 44.9})
     assert _scan(client, device_headers, "04EA0000000001")["action"] == "OPEN_FOR_RETURN"
     assert _scan(client, device_headers, "04EB0000000001")["action"] == "OPEN_FOR_RETURN"
-    assert _scan(client, device_headers, "04BB0000000001")["action"] == "NOT_ALLOWED"
+    assert _scan(client, device_headers, "04BB0000000001")["action"] == "OPEN_FOR_RETURN"
 
 
 def test_matching_weighings_pull_the_stored_mass_towards_the_scale():
@@ -675,3 +675,42 @@ def test_matching_weighings_pull_the_stored_mass_towards_the_scale():
     for _ in range(4):
         m = round(0.7 * m + 0.3 * 36.0, 1)
     assert abs(m - 36.0) < 1.0
+
+
+def test_scan_of_an_item_already_inside_records_nothing_and_a_drop_alerts_staff(client, db, staff, lab, bin_node,
+                                                                                 device_headers):
+    bb = Asset(asset_tag="BB-Q", name="Breadboard 1", lab_id=lab.id, bin_item=True, unit_mass_g=36.0, nfc_uid="04BB0000000A01")
+    esp = Asset(asset_tag="ESP-Q", name="ESP32 1", lab_id=lab.id, bin_item=True, unit_mass_g=8.8, nfc_uid="04EE0000000A01")
+    db.add_all([bb, esp])
+    db.commit()
+
+    def cycle(before, after):
+        return client.post("/api/reusable/complete", headers=device_headers, json={
+            "device_uid": "REUSE_BIN_1", "nfc_uid": "04BB0000000A01", "lid_opened": True, "lid_closed": True,
+            "mass_before_g": before, "mass_after_g": after}).json()
+    assert _scan(client, device_headers, "04BB0000000A01")["action"] == "OPEN_FOR_RETURN"
+    assert cycle(44.8, 44.9)["lcd2"] == "ALREADY IN"                 # nothing went in: nothing recorded
+    r = cycle(44.9, 36.1)                                             # the ESP32 came OUT during the scan
+    assert r["recorded"] is False and r["lcd2"] == "STAFF NOTIFIED"
+    a = db.query(Alert).filter(Alert.title.like("%taken during a return scan%")).one()
+    assert "ESP32 1" in a.detail
+
+
+def test_item_taken_while_returning_is_checked_out_to_the_same_person(client, db, alice, staff, lab, bin_node,
+                                                                       device_headers):
+    esp = Asset(asset_tag="ESP-R", name="ESP32 1", lab_id=lab.id, bin_item=True, unit_mass_g=8.8, nfc_uid="04EE0000000B01")
+    bb = Asset(asset_tag="BB-R", name="Breadboard 1", lab_id=lab.id, bin_item=True, unit_mass_g=36.0, nfc_uid="04BB0000000B01")
+    db.add_all([esp, bb])
+    db.commit()
+    _inside(db, alice, lab)
+    cid = _take(client, db, alice, esp)
+    _done(client, device_headers, cid, 44.8, 36.0)                      # ESP32 out, recorded to Alice
+    assert _scan(client, device_headers, "04EE0000000B01")["action"] == "OPEN_FOR_RETURN"
+    r = _return(client, device_headers, "04EE0000000B01", 36.0, 8.8)   # ESP32 in (+8.8) and breadboard out (-36.0)
+    assert r["recorded"] is True
+    db.expire_all()
+    assert db.get(Asset, esp.id).status == AssetStatus.AVAILABLE
+    b = db.get(Asset, bb.id)
+    assert b.status == AssetStatus.CHECKED_OUT and b.holder_id == alice.id
+    assert db.query(Alert).filter(Alert.title.like("%taken during a return%")).count() == 1
+    assert db.query(Alert).filter(Alert.title.like("%does not match%")).count() == 0    # no false 'check weight'

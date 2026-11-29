@@ -656,8 +656,11 @@ def _scan_impl(req: ScanReport, db: Session = Depends(get_db),
         db.commit()
         return {"action": "OPEN_FOR_RETURN", "asset_tag": a.asset_tag, "asset_name": a.name,
                 "lcd1": a.asset_tag[:16], "lcd2": "ADDING TO BIN"}
-    if a.status == AssetStatus.AVAILABLE and could_be_out(db, a):
-        db.commit()                                   # out by weight (taken by hand): it may go back in
+    if a.status == AssetStatus.AVAILABLE and a.bin_item:
+        # 2026-11-29 (owner): a scan always opens the lid to put an item back - the weight after closing decides
+        # (in = recorded, unchanged = already in, down = taken during a scan -> staff alerted). Taking for a person
+        # still goes through the portal, which records who.
+        db.commit()
         return {"action": "OPEN_FOR_RETURN", "asset_tag": a.asset_tag, "asset_name": a.name,
                 "lcd1": a.asset_tag[:16], "lcd2": "RETURNING..."}
     db.commit()
@@ -710,6 +713,23 @@ def _complete_impl(req: CompleteReport, db: Session = Depends(get_db),
             back = (req.lid_opened and put_in is not None and put_in >= MIN_ITEM_G
                     and (scanned.unit_mass_g is None or weight_check(scanned.unit_mass_g, put_in) == "MATCH"))
             if not back:
+                if req.lid_opened and put_in is not None and put_in <= -MIN_ITEM_G:
+                    gone = best_subset(db.scalars(select(Asset).where(
+                        Asset.lab_id == scanned.lab_id, Asset.bin_item.is_(True),
+                        Asset.status == AssetStatus.AVAILABLE)).all(), -put_in)
+                    what = ", ".join(f"{x.name} ({x.unit_mass_g:.0f} g)" for x in gone) or "unknown item(s)"
+                    detail = (f"During a return scan of {scanned.name} the bin LOST {-put_in:.1f} g "
+                              f"(probably {what}) at {datetime.now(timezone.utc).astimezone().strftime('%H:%M')}. "
+                              "A tag names no person: check who was at the bin.")
+                    db.add(Alert(lab_id=scanned.lab_id, device_id=device.id, severity=AlertSeverity.WARNING,
+                                 title="Smart bin: item taken during a return scan", detail=detail))
+                    db.add(AuditLog(actor_user_id=None, action="BIN_TAKEN_DURING_SCAN", entity_type="asset",
+                                    entity_id=str(scanned.id), detail={"lost_g": round(-put_in, 1),
+                                                                       "probably": [x.id for x in gone]}))
+                    notify(db, staff_ids(db), "SECURITY_EVENT", "Smart bin: item taken during a return scan",
+                           body=detail, link="/admin/equipment?tab=reusables", severity="warning")
+                    db.commit()
+                    return {"recorded": False, "lcd1": "ITEM TAKEN?", "lcd2": "STAFF NOTIFIED"}
                 return {"recorded": False, "lcd1": scanned.asset_tag[:16], "lcd2": "ALREADY IN"}
             # It had been taken out by hand (weight said so) and is back: recorded, staff told it was missing.
             db.add(AuditLog(actor_user_id=None, action="BIN_ITEM_RECOVERED", entity_type="asset",
@@ -746,11 +766,41 @@ def _complete_impl(req: CompleteReport, db: Session = Depends(get_db),
     session = _inside(db, holder, a.lab_id) if holder else None
     a.status, a.holder_id, a.checked_out_at = AssetStatus.AVAILABLE, None, None
     verdict = None
+    extra_taken: list = []
     if holder:
         tx = _tx(db, a, holder, "RETURN", device, session.booking_id if session else None)
         put_in = (req.mass_after_g - req.mass_before_g
                   if req.mass_before_g is not None and req.mass_after_g is not None else None)
+        # 2026-11-29 (owner): one lid opening = one person. Net = what went in - what came out. The returned item's
+        # mass is known, so  came_out = mass(returned) - net.  If that fits other item(s) in the bin, the same person
+        # took them while the lid was open: record those as checked out to them.
+        m = returned.unit_mass_g
+        if m is not None and put_in is not None and weight_check(m, put_in) == "MISMATCH" and m - put_in >= MIN_ITEM_G + 1:
+            pool = db.scalars(select(Asset).where(Asset.lab_id == a.lab_id, Asset.bin_item.is_(True), Asset.id != a.id,
+                                                  Asset.id != returned.id, Asset.status == AssetStatus.AVAILABLE)).all()
+            extra_taken = best_subset(pool, m - put_in)
+        if extra_taken:
+            put_in = put_in + sum(x.unit_mass_g for x in extra_taken)   # the return itself, without the take
         verdict = _weight(db, a, device, tx, put_in, "RETURN")
+        if extra_taken:
+            now_ = datetime.now(timezone.utc)
+            who_ = db.get(User, holder)
+            for x in extra_taken:
+                x.status, x.holder_id, x.checked_out_at = AssetStatus.CHECKED_OUT, holder, now_
+                xt = _tx(db, x, holder, "CHECKOUT", device, session.booking_id if session else None)
+                xt.weight_check, xt.mass_delta_g = "MATCH", -x.unit_mass_g
+            names = ", ".join(f"{x.name} ({x.unit_mass_g:.0f} g)" for x in extra_taken)
+            detail = (f"{who_.full_name if who_ else 'The holder'} returned {returned.name} and, with the lid still open, "
+                      f"took {names} at {now_.astimezone().strftime('%H:%M')}. Recorded as checked out to them.")
+            db.add(Alert(lab_id=a.lab_id, device_id=device.id, severity=AlertSeverity.INFO,
+                         title="Smart bin: item taken during a return", detail=detail))
+            db.add(AuditLog(actor_user_id=holder, action="BIN_TAKEN_DURING_RETURN", entity_type="asset",
+                            entity_id=str(returned.id), detail={"taken": [x.id for x in extra_taken]}))
+            notify(db, staff_ids(db), "BIN_CHECKOUT", "Smart bin: item taken during a return", body=detail,
+                   link="/admin/equipment?tab=reusables", exclude=holder)
+            notify(db, [holder], "BIN_CHECKOUT", f"Recorded: {names}",
+                   body=f"You returned {returned.name} and took {names}. Scan its tag at the bin to return it.",
+                   link=f"/labs/{a.lab_id}")
     log_event(db, EventType.ASSET_RETURN, lab_id=a.lab_id, user_id=holder,
               message=f"{returned.name} returned to the smart bin"
                       + ("" if req.lid_closed else " - lid did not close")
