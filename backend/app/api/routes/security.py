@@ -128,9 +128,16 @@ def pc_power(db: Session, lab_id: int, now: datetime) -> dict:
 
 
 # ------------------------------------------------------------ the service ---
+# Gemini AUD-09 (30 Nov): the port a camera reports decides where the backend connects WITH the master device key.
+# Only the camera services' own port range is accepted, so a camera key cannot point the backend at n8n, Ollama,
+# the face server or the knowledge service on the same host.
+CAMERA_PORTS = range(5100, 5110)
+
+
 @router.get("/config", tags=["devices"])
 def config(device_uid: str = Query(max_length=64), lab_id: str = Query(max_length=32),
-           port: int = Query(5100, ge=1, le=65535), name: str = Query("Security camera", max_length=64),
+           port: int = Query(5100, ge=CAMERA_PORTS.start, le=CAMERA_PORTS.stop - 1),
+           name: str = Query("Security camera", max_length=64),
            db: Session = Depends(get_db), identity: str = Depends(require_device)):
     device_scope(identity, device_uid)
     lab = get_lab_by_code(db, lab_id)
@@ -444,7 +451,12 @@ def _cameras(db: Session):
 
 
 def _service_url(d: Device, path: str) -> str:
-    port = int((d.component_state or {}).get("port", 5100))
+    try:
+        port = int((d.component_state or {}).get("port", 5100))
+    except (TypeError, ValueError):
+        port = 5100
+    if port not in CAMERA_PORTS:      # AUD-09: a stored out-of-range port (older rows) never gets the key
+        port = 5100
     return f"http://{settings.SECURITY_VISION_HOST}:{port}{path}"
 
 

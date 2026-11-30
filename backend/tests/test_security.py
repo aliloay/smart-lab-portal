@@ -427,3 +427,17 @@ def test_recording_link_token_is_not_a_sign_in(client, db, lab, admin, device_he
     legacy = _j.encode({"sub": str(admin.id), "role": "ADMIN", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
                        settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {legacy}"}).status_code == 200
+
+
+def test_aud09_camera_cannot_point_the_backend_at_another_local_service(client, db, lab, device_headers):
+    """Gemini AUD-09 (30 Nov): the reported port decides where the backend connects with the master device key."""
+    r = client.get(f"/api/security/config?device_uid=SECCAM_X&lab_id={lab.code}&port=5678", headers=device_headers)
+    assert r.status_code == 422                                   # n8n's port: refused
+    d = Device(device_uid="SECCAM_OLD", name="old", device_type=DeviceType.SECURITY_CAMERA, lab_id=lab.id,
+               component_state={"port": 11434})                   # an older stored row: Ollama's port
+    db.add(d)
+    db.commit()
+    assert security._service_url(d, "/frame.jpg").endswith(":5100/frame.jpg")
+    ok = Device(device_uid="SECCAM_NEW", name="new", device_type=DeviceType.SECURITY_CAMERA, lab_id=lab.id,
+                component_state={"port": 5101})                # transient: camera 2's real port
+    assert security._service_url(ok, "/frame.jpg").endswith(":5101/frame.jpg")
