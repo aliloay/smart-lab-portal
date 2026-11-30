@@ -206,7 +206,7 @@ def face_finish(user_id: int, db: Session = Depends(get_db),
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"Only {samples} samples so far - capture at least {MIN_SAMPLES}.")
     try:
-        r = _face.post(f"{settings.FACE_SERVER_URL}/train",
+        r = _face.post(f"{settings.FACE_SERVER_URL}/train", headers={"X-Device-Key": settings.DEVICE_API_KEY},
                        timeout=httpx.Timeout(120.0, connect=3.0))
         r.raise_for_status()
     except httpx.HTTPError:
@@ -250,7 +250,7 @@ async def face_upload(user_id: int, files: list[UploadFile] = File(...),
             try:
                 r = _face.post(f"{settings.FACE_SERVER_URL}/enroll",
                                params={"name": u.auth_subject}, content=img.data,
-                               headers={"Content-Type": img.content_type},
+                               headers={"Content-Type": img.content_type, "X-Device-Key": settings.DEVICE_API_KEY},
                                timeout=httpx.Timeout(20.0, connect=3.0))
                 r.raise_for_status()
                 saved += r.json().get("status") == "saved"
@@ -258,7 +258,7 @@ async def face_upload(user_id: int, files: list[UploadFile] = File(...),
                 raise _unreachable("face server", settings.FACE_SERVER_URL)
         if saved:
             try:                                # LBPH needs it; SFace refreshes templates
-                _face.post(f"{settings.FACE_SERVER_URL}/train",
+                _face.post(f"{settings.FACE_SERVER_URL}/train", headers={"X-Device-Key": settings.DEVICE_API_KEY},
                            timeout=httpx.Timeout(120.0, connect=3.0)).raise_for_status()
             except httpx.HTTPError:
                 raise _unreachable("face server", settings.FACE_SERVER_URL)

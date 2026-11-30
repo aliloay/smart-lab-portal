@@ -519,10 +519,29 @@ def _mark_enrolling(view):
     return wrapped
 
 
+# Gemini AUD-01 (2026-11-30): /enroll and /train were open to anyone on the LAN. Now: the device key (the portal /
+# backend sends it), or the entrance camera's own address (the ESP32-CAM forwards enrolment frames without a key and
+# cannot be reflashed today). FACE_ENROLL_TRUSTED_IPS = comma-separated addresses (default: CAM_LAB01).
+TRUSTED_ENROLL_IPS = {a.strip() for a in os.environ.get("FACE_ENROLL_TRUSTED_IPS", "192.168.1.150").split(",") if a.strip()}
+OWN_LIKENESS_MIN = 0.20          # a keyless sample must look at least this much like the person already enrolled
+
+
+def _enroll_auth():
+    """'key' (portal/backend, staff-approved), 'camera' (trusted camera address, no key) or None (refused)."""
+    if device_key_ok(request.headers.get("X-Device-Key", "")):
+        return "key"
+    if request.remote_addr in TRUSTED_ENROLL_IPS:
+        return "camera"
+    return None
+
+
 @app.route("/enroll", methods=["GET", "POST"])
 @_mark_enrolling
 @one_at_a_time
 def enroll():
+    auth = _enroll_auth()
+    if auth is None:
+        return jsonify({"error": "device key required"}), 401
     name = request.args.get("name")
     if not name:
         return jsonify({"error": "missing ?name="}), 400
@@ -549,7 +568,8 @@ def enroll():
     # Quality gate before anything is stored.
     why = enroll_quality(gray[y:y + h, x:x + w], look["n"] if look else 1,
                          look["feat"] if look else None, _last_sample_feat.get(name)) \
-        or (_identity_check(name, look["feat"]) if look else None)
+        or (_identity_check(name, look["feat"]) if look else None) \
+        or (_own_likeness_check(name, look["feat"]) if look and auth == "camera" else None)
     if why:
         print(f"[enroll] {name}: rejected - {why}")
         return jsonify({"status": "rejected", "reason": why}), 200
@@ -569,6 +589,17 @@ def _clamped_box(row, shape):
     x, y = max(0, x), max(0, y)
     w, h = min(w, W - x), min(h, H - y)
     return (x, y, w, h) if w > 20 and h > 20 else None
+
+
+def _own_likeness_check(name, feat):
+    """AUD-01: on the keyless camera path, a sample that does not resemble the person ALREADY enrolled under this name
+    is refused - a stranger cannot overwrite USER1's template. A real re-enrolment goes through the portal (key)."""
+    own = templates.get(name)
+    if feat is None or own is None:
+        return None
+    if float(np.dot(feat, own)) < OWN_LIKENESS_MIN:
+        return f"this does not look like the person enrolled as {name} - re-enrol through the portal"
+    return None
 
 
 def _identity_check(name, feat):
@@ -1005,6 +1036,8 @@ def portrait_upload(name):
 @one_at_a_time
 def train():
     global model_trained
+    if _enroll_auth() is None:                       # AUD-01
+        return jsonify({"error": "device key required"}), 401
     names = sorted(os.listdir(DATASET_DIR)) if os.path.exists(DATASET_DIR) else []
     if not names:
         return jsonify({"error": "nothing enrolled yet"}), 400

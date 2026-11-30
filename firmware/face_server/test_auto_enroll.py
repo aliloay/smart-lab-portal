@@ -135,3 +135,22 @@ def test_one_detector_pass_gives_the_same_face_as_before():
     img = rng.integers(0, 255, (480, 640, 3), dtype=np.uint8)
     row, n = fs.yunet_faces(img)
     assert (row is None) == (fs.yunet_face(img) is None) and n == fs.yunet_count(img)
+
+
+# ---- Gemini AUD-01 (2026-11-30): /enroll and /train need the device key or the trusted camera address ----
+def test_enroll_and_train_refuse_a_stranger_on_the_lan(env):
+    c = fs.app.test_client()
+    assert c.post("/enroll?name=USER1", data=b"x", environ_base={"REMOTE_ADDR": "192.168.1.99"}).status_code == 401
+    assert c.post("/train", environ_base={"REMOTE_ADDR": "192.168.1.99"}).status_code == 401
+    # the portal/backend (key) and the entrance camera (trusted address) still get through the gate
+    assert c.post("/enroll?name=USER1", data=b"x", headers=KEY).status_code != 401
+    assert c.post("/enroll?name=USER1", data=b"x", environ_base={"REMOTE_ADDR": "192.168.1.150"}).status_code != 401
+
+
+def test_keyless_sample_unlike_the_enrolled_person_is_refused(monkeypatch):
+    own = np.zeros(128, dtype=np.float32); own[0] = 1.0
+    stranger = np.zeros(128, dtype=np.float32); stranger[1] = 1.0
+    monkeypatch.setattr(fs, "templates", {"USER1": own})
+    assert fs._own_likeness_check("USER1", stranger) is not None          # a stranger cannot overwrite USER1
+    assert fs._own_likeness_check("USER1", own) is None                   # the same person is accepted
+    assert fs._own_likeness_check("USER7", stranger) is None              # nobody enrolled yet: nothing to compare

@@ -78,8 +78,9 @@ def fake_devices(monkeypatch):
             return _Resp(content=b"\xff\xd8jpeg")
         raise AssertionError(url)
 
-    def post(url, timeout=None):
+    def post(url, timeout=None, headers=None):
         assert url.endswith("/train")
+        assert headers and headers.get("X-Device-Key")      # Gemini AUD-01: the face server needs the key
         state["trained"] = True
         return _Resp({"status": "trained"})
 
