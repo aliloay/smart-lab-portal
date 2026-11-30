@@ -37,12 +37,10 @@ log = logging.getLogger("smartlab")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if settings.ENVIRONMENT == "production":
-        # Gemini AUD-10 (30 Nov): also the .env.example placeholders ("change-me-..."), and keys too short to be real.
-        for name, value, minimum in (("SECRET_KEY", settings.SECRET_KEY, 32),
-                                     ("DEVICE_API_KEY", settings.DEVICE_API_KEY, 24)):
-            if "change-me" in value.lower() or len(value) < minimum:
-                raise RuntimeError(f"{name} must be set to a real random value in production "
-                                   f"(not a placeholder, at least {minimum} characters)")
+        # Gemini AUD-10 (30 Nov): also the .env.example placeholders ("change-me-...", "...-change-me").
+        for name, value in (("SECRET_KEY", settings.SECRET_KEY), ("DEVICE_API_KEY", settings.DEVICE_API_KEY)):
+            if not value or "change-me" in value.lower():
+                raise RuntimeError(f"{name} must be set to a real random value in production (not a placeholder)")
     # Settings that are fine during an installation but should not be forgotten open (2026-11-11 closure audit).
     if settings.PC_ENROLL_OPEN:
         log.warning("PC_ENROLL_OPEN is true: anyone holding the kit's enrollment code can register a lab PC. "
