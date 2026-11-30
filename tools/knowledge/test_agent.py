@@ -366,3 +366,12 @@ def test_faq_direct_answers_without_any_search(monkeypatch, tmp_path):
                     on_token=lambda t: None)
     assert res["route"] == "faq" and "8:30" in res["answer"] and res["retrieval_ms"] == 0.0
     assert agent.faq_direct({"repo": str(tmp_path)}, "Where is the Robotics Lab?") is None   # where != when
+
+
+def test_aud30_uncited_answers_are_not_valid_and_oldest_reading_is_live():
+    """Gemini final audit AUD-30 (30 Nov): all([]) marked uncited answers valid; 'oldest reading' went to documents."""
+    assert agent._cites_ok("no citation at all", 3) is False
+    assert agent._cites_ok("a fact [1] and [3]", 3) is True and agent._cites_ok("out of range [9]", 3) is False
+    assert agent.status_guard("Which sensor has the oldest reading?")
+    assert agent.status_guard("Which node stopped reporting?")
+    assert not agent.status_guard("Why is a robot marked stale?")
