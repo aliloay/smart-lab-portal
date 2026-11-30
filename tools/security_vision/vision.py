@@ -1613,6 +1613,7 @@ class Labeler:
                 continue
             rects = [zones_px[n] for n in names if n in zones_px]
             at = [t for t in tracks if not t.label and t.box[2] > 0
+                  and not t.vetoed(label)                  # Gemini AUD-23 (30 Nov): a vetoed name stays off this track
                   and t.box[3] / t.box[2] <= standing_ratio                      # seated
                   and any(at_desk(t.box, r) for r in rects)]
             # Locked profiles first (owner: "if I go to Hemaly's desk I stay Ali Loay"):
@@ -1827,6 +1828,9 @@ class Labeler:
             if n >= self.VETO_CHECKS:
                 print(f"[identity] track {t.id}: does not look like {t.name} any more "
                       f"(distance {d:.2f}) - name dropped")
+                # Gemini AUD-24 (30 Nov): remember WHICH name was dropped (as _doubt_confirmed does): t.vetoed() now
+                # refuses it, so the other camera's copy of the old name cannot re-confirm it at once.
+                t.doubted, t.quarantine = t.label, True
                 t.label = t.name = t.role = None
                 self._unlike.pop(t.id, None)
 

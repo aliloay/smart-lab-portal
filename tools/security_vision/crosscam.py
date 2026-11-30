@@ -579,7 +579,12 @@ class CrossCam:
         if n < ELIM_PASSES:
             return
         p = there
-        labeler._give(t, {"auth_subject": name, "name": p.get("name"), "role": p.get("role")}, "peer", how="other camera")
+        who = {"auth_subject": name, "name": p.get("name"), "role": p.get("role")}
+        if d is None:
+            # Gemini AUD-25 (30 Nov): feet hidden = no floor check, only the look - a guess ("?"), never confirmed
+            labeler.look_back(t, who, now)
+        else:
+            labeler._give(t, who, "peer", how="other camera")
         held.add(name)
         self._note("CROSSCAM_NAME", t.id, name, f"the only unnamed person here, the only name there not on anyone here, "
                                                 f"and the look agrees ({a:.2f}); {len(mine)} people on both cameras, "
