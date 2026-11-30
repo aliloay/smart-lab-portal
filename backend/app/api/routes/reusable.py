@@ -184,16 +184,15 @@ def best_subset(items: list, grams: float, max_k: int = 4) -> list:
     """Fewest items whose learned masses add up to `grams` (within the scale's tolerance); [] if none fits."""
     from itertools import combinations
     known = [a for a in items if a.unit_mass_g is not None]
-    tol = max(TOLERANCE_G, 0.05 * grams)
+    tol = max(TOLERANCE_G, TOLERANCE_FRACTION * grams)       # Gemini AUD-14: the same 15 % as weight_check
+    best, best_err = [], None
     for k in range(1, min(len(known), max_k) + 1):
-        best, best_err = [], None
         for combo in combinations(known, k):
             err = abs(sum(a.unit_mass_g for a in combo) - grams)
-            if err <= tol and (best_err is None or err < best_err):
+            # the closest fit wins; a set with more items must be clearly (>1 g) closer to beat a smaller one
+            if err <= tol and (best_err is None or err < best_err - (1.0 if k > len(best) else 0.0)):
                 best, best_err = list(combo), err
-        if best:
-            return best
-    return []
+    return best
 
 
 def _set_weight(device: Device, grams: Optional[float]) -> None:
@@ -232,12 +231,16 @@ def could_be_out(db: Session, a: Asset) -> bool:
         return False
     missing = expected - w
     rest = missing - a.unit_mass_g
-    tol = max(TOLERANCE_G, 0.05 * missing)
+    tol = max(TOLERANCE_G, TOLERANCE_FRACTION * a.unit_mass_g)     # AUD-14: same rule as weight_check
     if abs(rest) <= tol:
         return True
     others = db.scalars(select(Asset).where(Asset.lab_id == a.lab_id, Asset.bin_item.is_(True), Asset.id != a.id,
                                             Asset.status == AssetStatus.AVAILABLE)).all()
     return rest > 0 and bool(best_subset(others, rest))
+
+
+def _utc(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def _swapped_for(db: Session, a: Asset) -> Optional[Asset]:
@@ -247,12 +250,19 @@ def _swapped_for(db: Session, a: Asset) -> Optional[Asset]:
     of this lab is recorded as OUT, stands for that checked-out item (oldest first)."""
     if a.status != AssetStatus.AVAILABLE or not a.bin_item:
         return None
-    # Gemini 23 Nov (B-03): the row is locked so two returns cannot both close the same loan. Gemini also asked for a
-    # same-kind filter (B-05); NOT applied - any bin item may stand in by design (test_returning_the_other_identical_item:
-    # picked the Arduino, took the breadboard), and the swap already needs a measured mass increase.
-    return db.scalar(select(Asset).where(
-        Asset.lab_id == a.lab_id, Asset.bin_item.is_(True), Asset.id != a.id,
-        Asset.status == AssetStatus.CHECKED_OUT).order_by(Asset.checked_out_at).limit(1).with_for_update())
+    # Gemini 23 Nov (B-03): the row is locked so two returns cannot both close the same loan.
+    # Gemini AUD-12 (30 Nov): since the take is decided by weight, a loan of a DIFFERENT kind with both masses known
+    # would already have been recorded as the right item - so only a same-kind loan, or one whose masses could not be
+    # compared, may be closed by this item (picked the Arduino, took the breadboard, masses unknown: still a swap).
+    for cand in db.scalars(select(Asset).where(
+            Asset.lab_id == a.lab_id, Asset.bin_item.is_(True), Asset.id != a.id,
+            Asset.status == AssetStatus.CHECKED_OUT).order_by(Asset.checked_out_at).with_for_update()).all():
+        # Gemini AUD-11 (30 Nov): an item registered AFTER the loan began cannot be the one that was taken
+        if a.created_at and cand.checked_out_at and _utc(a.created_at) > _utc(cand.checked_out_at):
+            continue
+        if kind_name(cand.name) == kind_name(a.name) or cand.unit_mass_g is None or a.unit_mass_g is None:
+            return cand
+    return None
 
 
 def _active_checkout(db: Session, device_id: int) -> Optional[DeviceCommand]:
@@ -659,7 +669,7 @@ def _scan_impl(req: ScanReport, db: Session = Depends(get_db),
         db.commit()
         return {"action": "OPEN_FOR_RETURN", "asset_tag": a.asset_tag, "asset_name": a.name,
                 "lcd1": a.asset_tag[:16], "lcd2": "RETURNING..."}
-    if _never_in_bin(db, a):
+    if _swapped_for(db, a) is None and _never_in_bin(db, a):
         db.commit()
         return {"action": "OPEN_FOR_RETURN", "asset_tag": a.asset_tag, "asset_name": a.name,
                 "lcd1": a.asset_tag[:16], "lcd2": "ADDING TO BIN"}
@@ -696,6 +706,7 @@ def _complete_impl(req: CompleteReport, db: Session = Depends(get_db),
     if device is None or a is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown device or item")
     scanned = returned = a
+    _set_weight(device, req.mass_after_g)              # Gemini AUD-13: before any early return
     if _swapped_for(db, a) is None and _never_in_bin(db, a):
         if not req.lid_opened:
             return {"recorded": False, "lcd1": "LID DID NOT OPEN", "lcd2": "CALL STAFF"}
@@ -788,7 +799,7 @@ def _complete_impl(req: CompleteReport, db: Session = Depends(get_db),
             extra_taken = best_subset(pool, m - put_in)
         if extra_taken:
             put_in = put_in + sum(x.unit_mass_g for x in extra_taken)   # the return itself, without the take
-        verdict = _weight(db, a, device, tx, put_in, "RETURN")
+        verdict = _weight(db, returned, device, tx, put_in, "RETURN")   # AUD-12: weigh what went in
         if extra_taken:
             now_ = datetime.now(timezone.utc)
             who_ = db.get(User, holder)
@@ -845,7 +856,7 @@ def _checkout_complete_impl(req: CheckoutCompleteReport, db: Session = Depends(g
     About one item less = the selected item is CHECKED_OUT to the person."""
     device_scope(identity, req.device_uid)
     device = get_device(db, req.device_uid)
-    c = db.get(DeviceCommand, req.command_id)
+    c = db.get(DeviceCommand, req.command_id, with_for_update=True)   # Gemini AUD-16: a retry waits, then sees DONE
     if device is None or c is None or c.device_id != device.id or c.command != OPEN_LID:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown device or request")
     args = c.args or {}

@@ -749,3 +749,60 @@ def test_staff_tick_three_different_items_and_the_weight_says_which_came_out(cli
     assert db.get(Asset, esp.id).status == AssetStatus.AVAILABLE
     c = db.get(DeviceCommand, r.json()["id"])
     assert "Mini-Breadboard" in c.message and "Breadboard 1" in c.message
+
+
+# ---- Gemini final audit 30 Nov (AUD-11..14): regression tests that check the CORRECT behaviour ----
+def _mk(db, lab, tag, name, m, uid, **kw):
+    a = Asset(asset_tag=tag, name=name, lab_id=lab.id, bin_item=True, unit_mass_g=m, nfc_uid=uid, **kw)
+    db.add(a)
+    db.commit()
+    return a
+
+
+def test_aud11_placing_a_new_item_never_closes_someone_elses_loan(client, db, alice, lab, bin_node, device_headers):
+    bb = _mk(db, lab, "BB-11", "Breadboard 1", 36.0, "04BB0000001101")
+    _inside(db, alice, lab)
+    cid = _take(client, db, alice, bb)
+    _done(client, device_headers, cid, 36.0, 0.0)
+    new = _mk(db, lab, "ESP-11", "ESP32 9", None, "04EE0000001101")       # brand new, never in the bin
+    assert _scan(client, device_headers, new.nfc_uid)["lcd2"] == "ADDING TO BIN"
+    r = _return(client, device_headers, new.nfc_uid, 0.0, 8.8)
+    assert r["recorded"] is True
+    db.expire_all()
+    assert db.get(Asset, bb.id).status == AssetStatus.CHECKED_OUT and db.get(Asset, bb.id).holder_id == alice.id
+    assert db.get(Asset, new.id).unit_mass_g == 8.8
+
+
+def test_aud12_hand_taken_item_returned_does_not_close_a_different_kind_loan(client, db, alice, lab, bin_node,
+                                                                              device_headers):
+    bb = _mk(db, lab, "BB-12", "Breadboard 1", 36.0, "04BB0000001201")
+    esp = _mk(db, lab, "ESP-12", "ESP32 1", 8.8, "04EE0000001201")
+    _inside(db, alice, lab)
+    cid = _take(client, db, alice, bb)
+    _done(client, device_headers, cid, 44.8, 8.8)                         # Alice has the breadboard
+    client.post("/api/reusable/weight-change", headers=device_headers,     # someone lifts the ESP32 out by hand
+                json={"device_uid": "REUSE_BIN_1", "delta_g": -8.8, "mass_g": 0.0})
+    _scan(client, device_headers, esp.nfc_uid)
+    r = _return(client, device_headers, esp.nfc_uid, 0.0, 8.8)
+    assert r["recorded"] is True and r["lcd2"] == "RETURN RECORDED"
+    db.expire_all()
+    assert db.get(Asset, bb.id).status == AssetStatus.CHECKED_OUT             # Alice's loan untouched
+    assert db.get(Asset, esp.id).unit_mass_g == 8.8
+
+
+def test_aud13_every_completed_cycle_updates_the_stored_weight(client, db, lab, bin_node, device_headers):
+    new = _mk(db, lab, "MINI-13", "Mini 1", None, "04AA0000001301")
+    _scan(client, device_headers, new.nfc_uid)
+    _return(client, device_headers, new.nfc_uid, 0.0, 14.0)
+    db.expire_all()
+    assert db.get(Device, bin_node.id).component_state["weight_g"] == 14.0
+
+
+def test_aud14_best_subset_prefers_the_closest_fit_and_uses_one_tolerance(db, lab):
+    from app.api.routes.reusable import best_subset
+    esp = _mk(db, lab, "E-14", "ESP32 1", 8.8, "04EE0000001401")
+    mini = _mk(db, lab, "M-14", "Mini 1", 14.0, "04AA0000001401")
+    bat = _mk(db, lab, "B-14", "Battery 1", 30.4, "04BA0000001401")
+    big = _mk(db, lab, "K-14", "Kit 1", 80.0, "04CC0000001401")
+    assert best_subset([esp, mini, bat], 22.9) == [esp, mini]            # 22.8 fits; the battery (30.4) does not win
+    assert best_subset([esp, mini, bat, big], 72.0) == [big]             # 10 % low on an 80 g item: inside 15 %
