@@ -730,3 +730,22 @@ def test_several_different_items_are_each_booked_at_their_own_mass_without_false
     assert txs[esp.id].mass_delta_g == -8.8 and txs[bb.id].mass_delta_g == -36.0
     assert db.get(Asset, bb.id).unit_mass_g == 36.0 and db.get(Asset, esp.id).unit_mass_g == 8.8   # nothing unlearned
     assert db.query(Alert).filter(Alert.title.like("%does not match%")).count() == 0
+
+
+def test_staff_tick_three_different_items_and_the_weight_says_which_came_out(client, db, staff, alice, lab, bin_node,
+                                                                               device_headers):
+    esp = Asset(asset_tag="ESP-T", name="ESP32 2", lab_id=lab.id, bin_item=True, unit_mass_g=8.9, nfc_uid="04EE0000000D01")
+    mini = Asset(asset_tag="MINI-T", name="Mini-Breadboard", lab_id=lab.id, bin_item=True, unit_mass_g=14.0, nfc_uid="04AA0000000D01")
+    bb = Asset(asset_tag="BB-T", name="Breadboard 1", lab_id=lab.id, bin_item=True, unit_mass_g=36.0, nfc_uid="04BB0000000D01")
+    db.add_all([esp, mini, bb])
+    db.commit()
+    r = client.post("/api/reusable/staff-checkout", headers=auth_headers(client, staff.email),
+                    json={"asset_ids": [esp.id, mini.id, bb.id], "user_id": alice.id})
+    assert r.status_code == 200, r.text
+    _done(client, device_headers, r.json()["id"], 58.9, 8.9)          # 50.0 g out = mini + breadboard, not the ESP32
+    db.expire_all()
+    assert db.get(Asset, mini.id).status == AssetStatus.CHECKED_OUT
+    assert db.get(Asset, bb.id).status == AssetStatus.CHECKED_OUT
+    assert db.get(Asset, esp.id).status == AssetStatus.AVAILABLE
+    c = db.get(DeviceCommand, r.json()["id"])
+    assert "Mini-Breadboard" in c.message and "Breadboard 1" in c.message

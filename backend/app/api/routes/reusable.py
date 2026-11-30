@@ -880,8 +880,15 @@ def _checkout_complete_impl(req: CheckoutCompleteReport, db: Session = Depends(g
     chosen = [x for x in (db.get(Asset, i) for i in (args.get("asset_ids") or [a.id]))
               if x is not None and x.status == AssetStatus.AVAILABLE]
     k = len(chosen)
-    if k > 1 and taken is not None and a.unit_mass_g:
-        k = max(1, min(k, round(taken / a.unit_mass_g)))
+    mixed = len({kind_name(x.name) for x in chosen}) > 1
+    if k > 1 and taken is not None and not mixed and a.unit_mass_g:
+        k = max(1, min(k, round(taken / a.unit_mass_g)))     # identical items: how many came out
+    elif k > 1 and taken is not None and mixed:
+        # 2026-11-30 (owner ticked ESP32 + mini breadboard + breadboard): different items - which of the TICKED
+        # ones came out is the subset whose masses add up to the drop; if none fits, the bin-wide search below runs.
+        sub = best_subset(chosen, taken, max_k=len(chosen))
+        if sub:
+            chosen, k = sub, len(sub)
     _set_weight(device, req.mass_after_g)
     # 2026-11-29 (owner): asked for one thing, took another (or several)? If the grams that came out do not fit the
     # chosen item(s) but fit other item(s) in the bin, record what the WEIGHT says was taken, against this person.
@@ -934,10 +941,16 @@ def _checkout_complete_impl(req: CheckoutCompleteReport, db: Session = Depends(g
                       + (f" ({swapped_note})" if swapped_note else ""))
     c.status, c.step, c.completed_at = "DONE", "WEIGHT_CONFIRMED", now
     kind = kind_name(a.name)
-    c.message = (f"{k} of {picked} {kind.lower()}s taken" if picked > 1 else f"{kind} taken")         + (f" (-{taken:.1f} g)" if taken is not None else "")
+    mixed_taken = len({kind_name(x.name) for x in chosen[:k]}) > 1
+    if mixed_taken:                                                # different things: name them
+        kind = ", ".join(x.name for x in chosen[:k])
+        c.message = f"{k} of {picked} taken: {kind}"
+    else:
+        c.message = f"{k} of {picked} {kind.lower()}s taken" if picked > 1 else f"{kind} taken"
+    c.message += f" (-{taken:.1f} g)" if taken is not None else ""
     cmds.publish_later(db, c)
-    many = f"{k} {kind.lower()}s" if k > 1 else f"a {kind.lower()}"
-    notify(db, [user_id], "BIN_CHECKOUT", f"Taken: {k} x {kind}" if k > 1 else f"Taken: {kind}",
+    many = kind if mixed_taken else (f"{k} {kind.lower()}s" if k > 1 else f"a {kind.lower()}")
+    notify(db, [user_id], "BIN_CHECKOUT", f"Taken: {kind}" if mixed_taken or k == 1 else f"Taken: {k} x {kind}",
            body=f"You took {many} from the smart bin. Scan each tag at the bin to return it.",
            link=f"/labs/{a.lab_id}")
     notify(db, staff_ids(db), "BIN_CHECKOUT", f"{kind} taken",
