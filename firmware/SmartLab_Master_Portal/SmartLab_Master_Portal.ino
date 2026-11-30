@@ -925,8 +925,19 @@ void fetchEmergency() {
 void portalTask(void *) {
   CommandProgress p;
   uint32_t lastCommandFetch = 0, lastEmergencyFetch = 0;
+  uint32_t lastWifiCheck = 0;
+  bool wifiWasUp = WiFi.status() == WL_CONNECTED;
   PortalEvent ev;
   for (;;) {
+    // Gemini AUD-07 (2026-11-30): the router needs ~68 s after a power cut, longer than setup()'s 12 s wait. Core 0
+    // (this task) retries every 15 s and re-applies no-sleep when the link comes up; the door logic on Core 1 never waits.
+    if (millis() - lastWifiCheck >= 15000) {
+      lastWifiCheck = millis();
+      bool up = WiFi.status() == WL_CONNECTED;
+      if (up && !wifiWasUp) { WiFi.setSleep(false); Serial.println("[WIFI] Connected (late) - modem sleep off"); }
+      if (!up) WiFi.reconnect();
+      wifiWasUp = up;
+    }
     // Door events first, in order, as soon as they happen.
     if (eventQueue && xQueueReceive(eventQueue, &ev, 0) == pdTRUE) {
       // Older events still waiting: this one goes behind them, so the portal gets them in order.
@@ -1818,7 +1829,7 @@ void sendHeartbeat() {
   String body = String("{\"device_uid\":\"") + DEVICE_ID +
                 "\",\"lab_id\":\"" + LAB_ID +
                 "\",\"ip_address\":\"" + WiFi.localIP().toString() +
-                "\",\"firmware_version\":\"portal-1.3\"" +
+                "\",\"firmware_version\":\"portal-1.4\"" +
                 ",\"door_closed\":" + (doorClosed ? "true" : "false") +
                 // Per-component health for the admin view. The LCD is not
                 // here: its bus has no return line, so a dead display
@@ -2607,6 +2618,7 @@ void setup() {
   WiFi.config(IPAddress(192, 168, 1, 151), IPAddress(192, 168, 1, 1),
               IPAddress(255, 255, 255, 0), IPAddress(192, 168, 1, 1));
   WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.setSleep(false);              // AUD-07: also when the link comes up after the 12 s wait
   uint32_t wifiStart = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 12000) {
     delay(250);
@@ -2826,6 +2838,13 @@ void loop() {
 
         // ---- Legacy local payload -------------------------------------
         // Preserved so the bench demo keeps working with the portal off.
+        // Gemini AUD-02 (2026-11-30): ONLY with the portal off. With BACKEND_ENABLED a plain "USER1" QR skipped the
+        // portal's QR check; the offline fallback stays RFID card + fingerprint.
+        if (BACKEND_ENABLED) {
+          Serial.printf("[QR][DENIED] '%s' is not a portal QR\n", payload.c_str());
+          goAccessDenied("UNKNOWN QR");
+          break;
+        }
         int qrUser = findUserByName(payload);
         Serial.printf("[QR] local payload '%s' -> %s\n", payload.c_str(),
                       qrUser >= 0 ? authorizedUsers[qrUser].displayName : "NOT AUTHORIZED");

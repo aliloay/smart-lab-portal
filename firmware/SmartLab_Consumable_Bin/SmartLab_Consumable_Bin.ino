@@ -357,6 +357,8 @@ void averageSamples(int n) {
 
 // Zero with the platform empty: the serial `tare` and (bin-0.4) the portal's "Zero scale" button.
 void doTare(const char *why) {
+  // Gemini AUD-08 (2026-11-30): HX711::tare()/get_units() wait forever if DOUT sticks HIGH - check first.
+  if (!scale.wait_ready_timeout(1000)) { Serial.println("[CAL][FAIL] HX711 not ready - zero not set"); return; }
   scale.set_scale(1);
   scale.tare(20);
   zeroOffset = scale.get_offset();
@@ -385,6 +387,9 @@ void handleSerial() {
       float g = line.substring(4).toFloat();
       if (g <= 0 || g > MAX_LOAD_G) {
         Serial.printf("[CAL] Usage: cal <known reference mass in grams, 0 < g <= %.0f>\n", MAX_LOAD_G);
+      }
+      else if (!scale.wait_ready_timeout(1000)) {   // Gemini AUD-08: get_units() would wait forever
+        Serial.println("[CAL][FAIL] HX711 not ready");
       }
       else {
         scale.set_scale(1);

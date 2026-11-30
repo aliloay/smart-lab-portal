@@ -407,6 +407,9 @@ static esp_err_t status_handler(httpd_req_t *req) {
     lastDistance);
   UNLOCK();
 
+  // Gemini AUD-03 (2026-11-30): snprintf returns the length it WANTED; a long QR text made the send read past buf.
+  if (len < 0) len = 0;
+  if (len >= (int)sizeof(buf)) len = sizeof(buf) - 1;
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
   return httpd_resp_send(req, buf, len);

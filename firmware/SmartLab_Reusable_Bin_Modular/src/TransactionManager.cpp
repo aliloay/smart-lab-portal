@@ -21,6 +21,8 @@ const char *binStateName(BinState s) {
 
 void TransactionManager::go(BinState s) {
   if (s == _state) return;
+  // AUD-04: a change still pending from a cycle belongs to that cycle (already weighed), not to "nobody asked".
+  if (s == BinState::IDLE) _p.scale.takeChange(nullptr, nullptr);
   LOG("TRANSACTION", "%s -> %s", binStateName(_state), binStateName(s));
   _state = s;
   _enteredMs = millis();
@@ -215,13 +217,18 @@ void TransactionManager::idleTasks() {
   }
   _p.lcd.update();
 
+  // Gemini AUD-06 (2026-11-30): the reader is checked every NFC_HEALTH_MS and restarted if it stopped answering.
+  _p.nfc.health();
+  if (_p.nfc.available()) f.clear(FAULT_PN532_UNAVAILABLE); else f.set(FAULT_PN532_UNAVAILABLE, "no scans possible");
   NfcScan s;
   if (_p.nfc.poll(&s)) { handleScan(s); return; }
 
   // A settled weight change while idle, not right after a cycle: nobody asked.
+  // Gemini AUD-04 (2026-11-30): the event used to be taken (and lost) before the state/quiet checks. Now it stays
+  // pending through the quiet period and is reported as soon as the bin is quiet and online.
   WeightState kind; float d;
-  if (_p.scale.takeChange(&kind, &d) && _state == BinState::IDLE &&
-      millis() - _enteredMs >= UNEXPLAINED_QUIET_MS && _p.wifi.connected()) {
+  if (_state == BinState::IDLE && millis() - _enteredMs >= UNEXPLAINED_QUIET_MS && _p.wifi.connected() &&
+      _p.scale.takeChange(&kind, &d)) {
     LOG("TRANSACTION", "Unexplained weight change %+.1f g", d);
     _p.portal.weightChange(d, _p.scale.grams());
   }
@@ -245,6 +252,8 @@ void TransactionManager::idleTasks() {
       uint32_t t0 = millis();
       while (millis() - t0 < ENROLL_TAG_TIMEOUT_MS) {
         if (_p.nfc.poll(&s)) { got = true; break; }
+        _p.scale.update();             // Gemini AUD-05: no false "HX711 stopped answering" during the wait
+        _p.lid.update();
         delay(30);
       }
       if (got) {

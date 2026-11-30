@@ -22,11 +22,14 @@ class NFCManager {
   // NFC_READ_TIMEOUT_MS). Returns true once per NEW scan; the same UID within
   // NFC_DUPLICATE_MS is ignored.
   bool poll(NfcScan *out);
+  // Gemini AUD-06 (2026-11-30): every NFC_HEALTH_MS ask the PN532 for its firmware; refresh SAMConfig when it answers,
+  // restart the I2C bus and the reader when it does not (no RESET wire, as on the door).
+  void health();
   void printStatus();
 
  private:
   Adafruit_PN532 *_pn = nullptr;
   bool _ok = false;
-  uint32_t _fw = 0, _lastPollMs = 0, _lastUidMs = 0, _failures = 0;
+  uint32_t _fw = 0, _lastPollMs = 0, _lastUidMs = 0, _failures = 0, _lastHealthMs = 0;
   String _lastUid;
 };

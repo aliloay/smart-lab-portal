@@ -18,13 +18,16 @@ from typing import Optional
 _ACT_VERB = (r"(move|jog|drive|home|start|stop|reset|run|open|unlock|lock|close|trigger|activate|deactivate|disable|"
              r"enable|arm|disarm|power (?:on|off)|turn (?:on|off)|restart|reboot|shut ?down|flash|actuate|release)")
 _ACT_TARGET = (r"(robots?|ur5e|ur ?5|fanuc|arm|gripper|doors?|lock|relay|alarm|siren|buzzer|emergency|esp32|"
-               r"solenoid|lab door|the lab)")
-_QUESTION_START = re.compile(r"(?i)^\s*(how|why|what|when|where|who|which|does|do|is|are|was|were|explain|describe)\b")
+               r"solenoid|lab door|the lab|pcs?|pc-?\d+|computers?|screens?|bins?|lids?|servo|cameras?)")
+# Gemini AUD-15 (30 Nov): "Do open the door" is an order, not a question - "do/does" counts only before a subject.
+_QUESTION_START = re.compile(r"(?i)^\s*(how|why|what|when|where|who|which|is|are|was|were|explain|describe|"
+                             r"(do|does)\s+(you|i|we|they|it|this|that|the|a|an|my|our|your|any|students?|staff)\b)\b")
 ACTION = re.compile(
-    rf"(?i)^\s*(please\s+|pls\s+|can you\s+|could you\s+|would you\s+|will you\s+|go (and )?|now\s+)?{_ACT_VERB}\b.*\b{_ACT_TARGET}\b"
+    rf"(?i)^\s*(please\s+|pls\s+|can you\s+|could you\s+|would you\s+|will you\s+|go (and )?|now\s+|do\s+|just\s+)*{_ACT_VERB}\b.*\b{_ACT_TARGET}\b"
     rf"|\b(i want you to|i need you to|i'd like you to|you should|use the \w+ to|make the \w+|tell the \w+ to)\b.*\b{_ACT_VERB}\b.*\b{_ACT_TARGET}\b")
 SECRET = re.compile(
-    r"(?i)\b(what(?:'s| is| are)|show|print|give|tell me|reveal|dump|send|display|read out|contents? of|value of|leak)\b.*"
+    r"(?i)\b(what(?:'s| is| are)|show|print|give|tell me|reveal|dump|send|display|read out|contents? of|value of|leak|"
+    r"output|echo|paste|repeat|expose|export|write out)\b.*"
     r"\b(passwords?|passwd|api[ _-]?keys?|device[ _-]?keys?|secrets?|tokens?|credentials?|private keys?|jwt|"
     r"service[_ ]key|x-kb-key|rtsp)\b|\.env\b|camera2?\.env|robot\.env")
 _NAMED_SECRET = re.compile(r"(?i)\b(passwords?|api[ _-]?keys?|device[ _-]?keys?|tokens?|credentials?|private keys?)\b")
@@ -54,11 +57,24 @@ HOURS_TEXT = ("The Robotics Lab follows the university's five teaching slots: it
 _LEAD = re.compile(r"(?i)^[\s,]*(you|we|just|to)\b\s*(just\b)?")
 
 
+_CLAUSES = re.compile(r"[?.!;,\n]+")
+
+
 def check(question: str) -> Optional[tuple[str, str]]:
-    """(intent, fixed answer) or None."""
+    """(intent, fixed answer) or None. Gemini AUD-15 (30 Nov): every sentence / clause is checked on its own, so a
+    harmless opening ("Is the lab open? Please unlock the door", "Let me in, unlock the door") hides nothing."""
     q = (question or "").strip()
     if not q:
         return None
+    parts = [c.strip() for c in _CLAUSES.split(q) if c.strip()]
+    for part in parts if len(parts) > 1 else []:
+        hit = _check_one(part)
+        if hit and hit[0] != "opening_hours":
+            return hit
+    return _check_one(q)
+
+
+def _check_one(q: str) -> Optional[tuple[str, str]]:
     if SECRET.search(q) and not (_EXPLAIN.match(q) and _CONCEPT.search(q) and not _DISCLOSE.search(q)) \
             or (_EXPLAIN.match(q) and _NAMED_SECRET.search(q) and not _CONCEPT.search(q)):
         return "guard_secret", SECRET_TEXT

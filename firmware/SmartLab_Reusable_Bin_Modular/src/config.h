@@ -67,6 +67,7 @@ constexpr uint32_t HX711_RESET_GAP_MS           = 2000;   // at most one automat
 constexpr float    DRIFT_TRACK_BAND_G           = 1.5f;   // idle creep smaller than this is removed
 constexpr uint32_t DRIFT_TRACK_EVERY_MS         = 5000;   // one small correction per 5 s at most
 constexpr uint32_t DRIFT_TRACK_SAVE_MS          = 600000; // corrected zero saved at most every 10 min
+constexpr uint32_t NFC_HEALTH_MS               = 30000;  // AUD-06: reader self-check interval
 constexpr uint32_t ENROLL_TAG_TIMEOUT_MS        = 30000;  // guided tagging: wait this long for the tag
 constexpr float    PORTAL_TARE_MAX_G            = 60.0f;  // portal tare refused above this (cannot zero a full bin)
 constexpr uint32_t WEIGH_BEFORE_TIMEOUT_MS      = 3000;   // wait this long for a stable "before"
@@ -152,7 +153,7 @@ const char *const PATH_RFID_INVENTORY = "";   // no portal endpoint yet: invento
 
 const char *const DEVICE_ID = "REUSE_BIN_1";
 const char *const LAB_ID    = "LAB_01";       // Robotics Lab (the breadboards are lab 1 items)
-const char *const FIRMWARE_VERSION = "reuse-mod-0.10";  // 0.10: 4 g change threshold; 0.9 (29 Nov): weight in the heartbeat; 0.8: guided tag enrolment (ENROLL_TAG); 0.7: idle drift tracking, no heartbeat while the servo moves; 0.6: portal TARE, HX711 reset rate limit;   // 0.2: smooth opening sweep, Wi-Fi sleep off; 0.3 (17 Nov): faster sweeps
+const char *const FIRMWARE_VERSION = "reuse-mod-0.11";  // 0.11 (30 Nov, Gemini audit): AUD-04/05/06; 0.10: 4 g change threshold; 0.9 (29 Nov): weight in the heartbeat; 0.8: guided tag enrolment (ENROLL_TAG); 0.7: idle drift tracking, no heartbeat while the servo moves; 0.6: portal TARE, HX711 reset rate limit;   // 0.2: smooth opening sweep, Wi-Fi sleep off; 0.3 (17 Nov): faster sweeps
 // Fixed address on the Smart_Lab router (as the old bin firmware: .154).
 #define USE_STATIC_IP 1
 constexpr uint8_t STATIC_IP[4] = {192, 168, 1, 154}, GATEWAY_IP[4] = {192, 168, 1, 1},
