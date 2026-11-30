@@ -17,9 +17,14 @@ Every pin below is read from the firmware constants (9 Nov 2026). Wiring photos,
 | Environment | Flame board channels 1-5 | 13, 32, 33, 35, 36 | `PIN_FLAME[5]` |
 | Consumables | HX711 DT / SCK | 32 / 33 | `HX_DT_PIN`, `HX_SCK_PIN` |
 | Consumables | LCD I²C SDA / SCL | 21 / 22 | `I2C_SDA`, `I2C_SCL` |
-| Reusables | PN532 + LCD I²C SDA / SCL | 21 / 22 | `I2C_SDA`, `I2C_SCL` |
-| Reusables | Servo / lid reed | 13 / 27 | `SERVO_PIN`, `REED_PIN` |
-| Reusables | HX711 DT / SCK | 25 / 26 | `HX_DT_PIN`, `HX_SCK_PIN` |
+| Reusables | LCD I²C SDA / SCL (bus 0) | 21 / 22 | `PIN_I2C_SDA`, `PIN_I2C_SCL` |
+| Reusables | PN532 I²C SDA / SCL (bus 1, `Wire1`) | 18 / 19 | `PIN_NFC_SDA`, `PIN_NFC_SCL` |
+| Reusables | Servo signal / lid reed | 25 / 27 | `PIN_SERVO`, `PIN_REED` |
+| Reusables | HX711 DT / SCK | 32 / 33 | `PIN_HX711_DT`, `PIN_HX711_SCK` |
+
+Reusables pins as in `firmware/SmartLab_Reusable_Bin_Modular/src/config.h` (reuse-mod-0.11; corrected 30 Nov 2026 after
+the Gemini audit AUD-34 - the old rows were from the first bench version). Servo power comes from the external 5 V
+rail, not the ESP32.
 
 Secrets (`WIFI_SSID`, `WIFI_PASS`, `DEVICE_KEY`) are in each node's git-ignored `secrets.h`; copy `secrets.example.h` and fill it in before building.
 

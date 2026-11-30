@@ -12,7 +12,7 @@ An ESP32 is a small computer with Wi-Fi. It reads sensors, checks that the readi
 | MASTER_LAB01 | door: card, finger, screen, **owns the lock relay** | SmartLab_Master_Portal |
 | ENV_LAB01 | temperature, humidity, gas, flame, motion | SmartLab_Environment_Node |
 | BIN_NODE_1 | consumables by weight | SmartLab_Consumable_Bin |
-| REUSE_BIN_1 | reusable items by NFC | SmartLab_Reusable_Bin |
+| REUSE_BIN_1 | reusable items by NFC and weight | SmartLab_Reusable_Bin_Modular |
 | CAM_LAB01 | entrance camera (ESP32-CAM) | ESP32CAM_Vision_FAST |
 
 ## 3. Environment node
@@ -25,7 +25,7 @@ An ESP32 is a small computer with Wi-Fi. It reads sensors, checks that the readi
 
 **Why these pins?** GPIO 0, 2, 5, 12, 15 decide how the chip boots; 6 to 11 are the flash; 1 and 3 the USB serial. 34 to 39 are inputs without pull-ups. Analog needs ADC1 (32 to 39): ADC2 cannot be read while Wi-Fi is on. The MQ-2 moved from 34 to 39 because 34 was noisy on the bench.
 
-**Firmware version:** the source is 0.2.0 (node health, optional CO2 and light). It is **not flashed**, and those two sensors are not bought. Say "0.1.0 on the board" until that changes.
+**Firmware version:** the source is 0.2.0 (node health, optional CO2 and light). It is **not flashed**, and those two sensors are not bought. Say "env-0.1.1 on the board" until that changes.
 
 ## 4. From sensing to sending
 1. The loop reads every sensor without waiting for the network.

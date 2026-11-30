@@ -47,7 +47,7 @@ One local backend that every device, camera, robot collector and PC agent report
 | Modular hardware | Four ESP32 nodes in printed enclosures, each with its own firmware and API |
 | Knowledge-assisted AI | An agent answers from the Obsidian vault and the code, with sources |
 | Workflow automation | 23 n8n workflows; the backend decides, n8n schedules and notifies |
-| Read-only digital twin | UR5e mirrored from its own telemetry; no motion commands exist |
+| Read-only digital twin | UR5e mirrored from its own telemetry; robot control code exists but is disabled by configuration (`ROBOT_CONTROL=off`) - monitoring only |
 | Phone AR | Point a phone at equipment and see its live record |
 | Lightweight | One PC with a 4 GB GPU, ESP32 boards, an IP camera and a home-grade router |
 
@@ -57,20 +57,20 @@ Status of every capability: [SYSTEM_FEATURE_MATRIX.md](SYSTEM_FEATURE_MATRIX.md)
 
 ```mermaid
 flowchart LR
-  NODES["4 ESP32 nodes<br/>Master · Environment · Consumables · Reusables"] -- HTTP --> API
+  NODES["4 ESP32 nodes + ESP32-CAM<br/>Master · Environment · Consumables · Reusables"] -- HTTP --> API
   CAM["IP cameras"] -- RTSP --> VIS["Security vision<br/>YOLO26s · tracking"] -- HTTP --> API
   ROB["UR5e (read-only)"] -- RTDE --> COL["Robot collector"] -- HTTP --> API
   PCS["Lab PCs (agent)"] -- HTTP --> API
-  API["FastAPI · 329 operations"] --- DB[("PostgreSQL 16")]
+  API["FastAPI · ~360 operations + WebSocket"] --- DB[("PostgreSQL 16")]
   WEB["Portal + phones (HTTPS)"] --> API
-  N8N["n8n · 23 workflows"] <--> API
+  N8N["n8n · 27 workflow exports"] <--> API
   API --> LLM["Ollama (local LLM)"]
   API --> KB["Knowledge agent"] --> VAULT[("Obsidian vault")]
 ```
 
 Full diagrams with protocols and sequence of an entry: [docs/architecture/master-system-architecture.md](docs/architecture/master-system-architecture.md). Decisions: [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md).
 
-## Physical hardware: four nodes
+## Physical hardware: four nodes (plus the ESP32-CAM at the door)
 
 | Node | Function | Main parts | Docs |
 |---|---|---|---|
@@ -117,13 +117,13 @@ The vault ([`docs/knowledge/obsidian/vault/`](docs/knowledge/obsidian/vault/), 3
 
 ## n8n workflow automation
 
-23 workflows (exports in [`automation/n8n/json/`](automation/n8n/json/)): reports, booking reminders, device offline, sensor thresholds, hazard escalation, low stock, unattended stock change, overdue items, robot without booking, PC offline, emergency. [n8n-overview.md](docs/automation/n8n-overview.md) · [workflow-inventory.md](docs/automation/workflow-inventory.md) · [workflow-deployment.md](docs/automation/workflow-deployment.md)
+27 workflow exports (24 in [`automation/n8n/json/`](automation/n8n/json/)): reports, booking reminders, device offline, sensor thresholds, hazard escalation, low stock, unattended stock change, overdue items, robot without booking, PC offline, emergency. [n8n-overview.md](docs/automation/n8n-overview.md) · [workflow-inventory.md](docs/automation/workflow-inventory.md) · [workflow-deployment.md](docs/automation/workflow-deployment.md)
 
 ![Workflows 16 and 06 drawn from their JSON, ending on the real reports page](docs/media/n8n/workflows_16_and_06.png)
 
 ## Digital twin
 
-The UR5e is read with `ur_rtde`'s receive interface at 50 Hz; the latest state reaches the portal every 0.2 s and drives a three.js twin with joint limits, modes, motion events and staleness. The FANUC ER-4iA is read from its controller web page (read-only) and was live-verified in one session on 14 Oct 2026; its joint coupling still has to be confirmed against known poses. No motion control is available.
+The UR5e is read with `ur_rtde`'s receive interface at 50 Hz; the latest state reaches the portal every 0.2 s and drives a three.js twin with joint limits, modes, motion events and staleness. The FANUC ER-4iA is read from its controller web page (read-only); it was live-monitored at GIU on 24 Nov 2026 (about 58 min, web-page reads median 102 ms); its joint coupling still has to be compared against the pendant. Robot control code exists but is disabled by configuration (`ROBOT_CONTROL=off`).
 
 ![The real UR5e and its portal twin](docs/media/digital-twin/ur5e_with_twin.jpg)
 
@@ -225,7 +225,7 @@ backend/              FastAPI app, models, migrations, services, tests
 frontend/             React portal, nginx config, e2e scripts, 3D robot models
 firmware/             Master, Environment, Consumables, Reusables, ESP32-CAM, face server
 tools/                security_vision · robot_monitor · knowledge · pc_agent · relay · cad · vision_train · offline · voice
-automation/n8n/       23 workflow exports and their generators
+automation/n8n/       27 workflow exports and their generators
 docs/                 architecture · hardware · computer-vision · digital-twin · augmented-reality · ai · knowledge
                       automation · software · deployment · testing · media · release · PORTAL_GUIDE.md
 lab_usb_kit/          PC agent install scripts and guides (keys excluded)

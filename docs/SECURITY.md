@@ -15,7 +15,7 @@
 | Fonts | Bundled with the app: no request leaves the lab network. |
 | Secrets | `.env`, `camera.env`, every `secrets.h` and `deploy/tls/*` (keys) are git-ignored. The whole git history was scanned on 2026-10-08: no secret was ever committed. |
 | Dependencies | `pip-audit` was clean after the 2026-10-08 upgrades (FastAPI 0.143 / Starlette 1.7, Pillow 12.3, python-multipart 0.0.32, python-jose 3.5) except one `ecdsa` notice with no fix; it does not apply, because tokens are HS256. `npm audit`: 2 moderate React Router notices; they need server rendering or navigation driven by an outside URL, and the portal has neither. The fix needs the v7 major upgrade (planned). |
-| Robots | No endpoint can send anything to a robot (enforced by a test). |
+| Robots | Robot control routes exist but are disabled by configuration (`ROBOT_CONTROL=off`, also the code default since 30 Nov): they answer "unavailable" and the collectors are read-only. |
 
 ## HTTPS on the lab network
 
