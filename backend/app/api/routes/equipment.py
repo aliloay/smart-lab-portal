@@ -757,7 +757,10 @@ def clear_message(device_id: int, db: Session = Depends(get_db), staff: User = D
 # (= the PC was unreachable). App names are KEYS: the agent maps each key to a program it has
 # configured itself, so the portal can never start an arbitrary program.
 PC_ACTION = "PC_ACTION"
-PC_APPS = ("proteus", "matlab", "arduino_ide", "vscode", "browser", "notepad", "tia_portal", "polyscope_sim")
+# Gemini AUD-28 (30 Nov): only keys the PC agent can start (tools/pc_agent/pc_agent.py DEFAULT_APPS). "tia_portal" and
+# "polyscope_sim" were offered but no agent knew them (TIA's path depends on the version; URSim runs in a VM): add them
+# here AND in that PC's pc_apps.json together once a lab PC has them.
+PC_APPS = ("proteus", "matlab", "arduino_ide", "vscode", "browser", "notepad")
 PC_ACTIONS = {"open_app": "staff", "close_app": "staff", "lock": "staff",
               "logoff": "admin", "restart": "admin", "shutdown": "admin"}
 _DISRUPTIVE = ("close_app", "logoff", "restart", "shutdown")    # may lose unsaved work: confirmation

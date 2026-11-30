@@ -60,9 +60,10 @@ class Adapter:
 
 import os
 
-# ROBOT_CONTROL: "dry_run" (default) runs every check and reports what WOULD be sent, sending
-# nothing; "live" talks to the UR5e Dashboard Server - only after commissioning; "off" = unavailable.
-MODE = os.environ.get("ROBOT_CONTROL", "dry_run").lower()
+# ROBOT_CONTROL: "off" (default, Gemini AUD-26 30 Nov - as docker-compose.yml) = unavailable; "dry_run" runs every
+# check and reports what WOULD be sent, sending nothing; "live" talks to the UR5e Dashboard Server - only after
+# commissioning.
+MODE = os.environ.get("ROBOT_CONTROL", "off").lower()
 UR_HOME_PROGRAM = os.environ.get("UR5E_HOME_PROGRAM", "home.urp")     # the program on the pendant
 UR_HOST = os.environ.get("UR5E_IP", "192.168.1.102")
 # Verified Home pose read off the teach pendant (owner's photo, 2026-10-17), degrees J1..J6.

@@ -146,3 +146,14 @@ def test_notices_are_centred():
     import notice as N
     assert N.center_xy(1920, 1080, 1000, 600) == (460, 240)
     assert N.center_xy(1920, 1080, 3000, 2000) == (0, 0)
+
+
+def test_aud28_every_app_the_portal_offers_is_known_to_the_agent():
+    """Gemini final audit AUD-28 (30 Nov): the portal offered apps no agent could start."""
+    import re
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / "backend/app/api/routes/equipment.py").read_text(encoding="utf-8")
+    offered = re.search(r"^PC_APPS = \(([^)]*)\)", src, re.M).group(1)
+    keys = re.findall(r'"([a-z_]+)"', offered)
+    import pc_agent
+    assert keys and set(keys) <= set(pc_agent.DEFAULT_APPS), set(keys) - set(pc_agent.DEFAULT_APPS)
