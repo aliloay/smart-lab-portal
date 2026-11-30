@@ -8,7 +8,7 @@ type St = { active: boolean; by?: string | null; title?: string; since?: number 
 export default function WatchShare({ token }: { token: string }) {
   const [st, setSt] = useState<St | null>(null)
   const [err, setErr] = useState('')
-  const [n, setN] = useState(0)
+  const [img, setImg] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const q = `t=${encodeURIComponent(token)}`
   useEffect(() => {
@@ -21,11 +21,29 @@ export default function WatchShare({ token }: { token: string }) {
     const t = window.setInterval(load, 1500)
     return () => { alive = false; window.clearInterval(t) }
   }, [q])
-  useEffect(() => {                                     // the picture: a new frame twice a second
-    if (!st?.active) return
-    const t = window.setInterval(() => setN(x => x + 1), 500)
-    return () => window.clearInterval(t)
-  }, [st?.active])
+  useEffect(() => {                                     // the picture: asked twice a second
+    if (!st?.active) { setImg(null); return }
+    // Gemini AUD-17 (30 Nov): the <img> URL changed every 500 ms (&n=...), so the browser never sent If-None-Match
+    // and all 16 lab PCs downloaded the whole JPEG each time. Now the ETag is sent back: unchanged screen = 304.
+    let stop = false, etag: string | null = null, url: string | null = null
+    const url0 = `/api/equipment/broadcast/watch/frame.jpg?${q}&s=${st.since ?? 0}`
+    const tick = async () => {
+      try {
+        const r = await fetch(url0, { cache: 'no-store', headers: etag ? { 'If-None-Match': etag } : {} })
+        if (stop || r.status !== 200) return
+        const b = await r.blob()
+        if (stop || b.size === 0) return
+        etag = r.headers.get('ETag')
+        const u = URL.createObjectURL(b)
+        if (url) URL.revokeObjectURL(url)
+        url = u
+        setImg(u)
+      } catch { /* next tick */ }
+    }
+    tick()
+    const t = window.setInterval(tick, 500)
+    return () => { stop = true; window.clearInterval(t); if (url) URL.revokeObjectURL(url) }
+  }, [st?.active, st?.since, q])
   return (
     <div className="min-h-screen p-4 space-y-3">
       <div className="flex items-center gap-2">
@@ -39,8 +57,8 @@ export default function WatchShare({ token }: { token: string }) {
         {err ? <span className="text-warn-soft">{err}</span>
           : !st ? <span className="text-slate-400">Loading...</span>
           : !st.active ? <span className="text-slate-400">Nothing is being shared right now. This page updates by itself.</span>
-          : <img src={`/api/equipment/broadcast/watch/frame.jpg?${q}&s=${st.since ?? 0}&n=${n}`} alt="Shared screen"
-                 className="w-full h-full object-contain" />}
+          : !img ? <span className="text-slate-400">Waiting for the first picture...</span>
+          : <img src={img} alt="Shared screen" className="w-full h-full object-contain" />}
       </div>
     </div>
   )

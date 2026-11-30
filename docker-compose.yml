@@ -83,6 +83,7 @@ services:
             last_ok="\"$$now\""
             echo "backup saved: $$f ($$kb KB)"
             u=/backups/auto_uploads_$$(date +%Y%m%d).tar.gz
+            up_ok=true      # Gemini AUD-33 (30 Nov): a failed uploads archive no longer reports the backup as ok
             # The uploads hold camera snapshots of people (audit F-09): with a passphrase they are encrypted straight
             # from the stream (no plain copy is written) and checked by listing the archive back; otherwise as before.
             if [ ! -f "$$u" ] && [ ! -f "$$u.enc" ]; then
@@ -90,9 +91,9 @@ services:
                 tar czf - -C /uploads . | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:BACKUP_PASSPHRASE -out "$$u.enc.part" &&
                   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE -in "$$u.enc.part" | tar tzf - >/dev/null &&
                   mv "$$u.enc.part" "$$u.enc" && echo "uploads backup encrypted (AES-256)" ||
-                  { mv "$$u.enc.part" "$$u.enc.failed" 2>/dev/null; echo "UPLOADS ENCRYPTION FAILED - kept as .failed"; }
+                  { mv "$$u.enc.part" "$$u.enc.failed" 2>/dev/null; echo "UPLOADS ENCRYPTION FAILED - kept as .failed"; up_ok=false; }
               else
-                tar czf "$$u" -C /uploads . || echo "uploads backup failed"
+                tar czf "$$u" -C /uploads . || { echo "uploads backup failed"; up_ok=false; }
               fi
             fi
             # Retention: MOVE (never delete) older automatic backups to the archive folder on D:.
@@ -104,7 +105,7 @@ services:
               done
               [ "$$moved" -gt 0 ] && echo "retention: moved $$moved old backup(s) to /archive"
             fi
-            status true "$$now" "$$last_ok" "\"$$(basename $$f)\"" "$$kb"
+            status $$up_ok "$$now" "$$last_ok" "\"$$(basename $$f)\"" "$$kb"
           else
             echo "BACKUP FAILED at $$now"
             rm -f "$$f.part"

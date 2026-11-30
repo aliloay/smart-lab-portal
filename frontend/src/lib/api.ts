@@ -1765,7 +1765,8 @@ export const api = {
   binReconcile: (labId: number) => request<{ weight_g: number | null; expected_g: number; missing_g: number | null;
     extra_g: number | null; unknown_mass: string[]; online: boolean;
     out_by_weight: { asset_id: number; asset_tag: string; name: string; mass_g: number | null }[];
-    candidates: { asset_id: number; asset_tag: string; name: string; mass_g: number }[] }>(`/reusable/reconcile?lab_id=${labId}`),
+    candidates: { asset_id: number; asset_tag: string; name: string; mass_g: number }[] }>(`/reusable/reconcile?lab_id=${labId}`,
+    { cache: 'no-store' }),            // AUD-20: live numbers, never the 1 s shared read
   enrollBinTag: (assetId: number) =>
     post<DeviceCommand & { message: string }>(`/reusable/assets/${assetId}/enroll-tag`, {}),
   removeBinItem: (assetId: number) =>
@@ -1877,8 +1878,8 @@ export const api = {
   createAsset: (a: { asset_tag: string; name: string; category: string; lab_id: number;
                      notes?: string; serial_number?: string | null;
                      next_maintenance_at?: string | null; bin_item?: boolean }) => post<Asset>('/assets', a),
-  assets: (labId?: number, due?: boolean) =>
-    request<Asset[]>(`/assets${qs({ lab_id: labId, due: due || undefined })}`),
+  assets: (labId?: number, due?: boolean, fresh = false) =>
+    request<Asset[]>(`/assets${qs({ lab_id: labId, due: due || undefined })}`, fresh ? { cache: 'no-store' } : undefined),
   asset: (id: number) => request<AssetDetail>(`/assets/${id}`),
   updateAsset: (id: number, body: { status?: string; notes?: string; name?: string;
                                     category?: string; serial_number?: string | null;

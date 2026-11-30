@@ -123,6 +123,9 @@ function ConfirmLine({ c, a }: { c: SecurityCamera; a: Seen }) {
   const [pick, setPick] = useState('')
   const [newName, setNewName] = useState('')
   const [msg, setMsg] = useState('')
+  const [bad, setBad] = useState(false)
+  const { user } = useAuth()
+  const canConfirm = user?.role === 'ADMIN'          // Gemini AUD-19 (30 Nov): /known and /confirm are admin-only
   const other = pick === '__other__'
   const sure = a.named && !a.who.endsWith('?')
   async function start() {
@@ -132,15 +135,15 @@ function ConfirmLine({ c, a }: { c: SecurityCamera; a: Seen }) {
       const guess = (a.hint || (a.named ? a.who : '')).replace(/\?$/, '').trim().toLowerCase()
       const hit = k.find(p => a.label === p.label) || k.find(p => guess && p.name.toLowerCase().includes(guess))
       setPick(hit?.label ?? '')
-    } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not load people') }
+    } catch (e) { setBad(true); setMsg(e instanceof Error ? e.message : 'Could not load people') }
   }
   async function save() {
     try {
       const r = other ? await api.confirmPerson(c.device_id, a.track_id, '', newName.trim())
                       : await api.confirmPerson(c.device_id, a.track_id, pick)
-      setMsg(`Confirmed: ${r.name}${other ? ' (added as a new person)' : ''}`); setOpen(false); setNewName('')
+      setBad(false); setMsg(`Confirmed: ${r.name}${other ? ' (added as a new person)' : ''}`); setOpen(false); setNewName('')
     }
-    catch (e) { setMsg(e instanceof Error ? e.message : 'Could not confirm') }
+    catch (e) { setBad(true); setMsg(e instanceof Error ? e.message : 'Could not confirm') }
   }
   return (
     <div className="text-[13px] font-semibold text-slate-100 leading-snug flex flex-wrap items-center gap-x-2 gap-y-1 py-0.5">
@@ -151,7 +154,7 @@ function ConfirmLine({ c, a }: { c: SecurityCamera; a: Seen }) {
           return hidden.length ? <span className="block text-[11.5px] font-normal text-slate-400">
             {a.partial ? 'partly in view' : 'partly hidden'} - not seen: {hidden.join(', ')}</span> : null
         })()}</span>
-      {!open && <button type="button" className="btn-ghost btn-sm !py-0.5" onClick={start}
+      {!open && canConfirm && <button type="button" className="btn-ghost btn-sm !py-0.5" onClick={start}
                         title="Confirm who this is - the name then stays on them on both cameras">{sure ? 'Change' : 'Confirm'}</button>}
       {open && <span className="flex items-center gap-1.5">
         <select className="input !py-0.5 !text-[12.5px]" value={pick} onChange={e => setPick(e.target.value)}>
@@ -166,7 +169,7 @@ function ConfirmLine({ c, a }: { c: SecurityCamera; a: Seen }) {
                 disabled={!pick || (other && newName.trim().length < 2)} onClick={save}>Confirm</button>
         <button type="button" className="btn-ghost btn-sm !py-0.5" onClick={() => setOpen(false)}>Cancel</button>
       </span>}
-      {msg && <span className="w-full text-[12px] text-ok-soft">{msg}</span>}
+      {msg && <span className={`w-full text-[12px] ${bad ? "text-bad-soft" : "text-ok-soft"}`}>{msg}</span>}
     </div>
   )
 }

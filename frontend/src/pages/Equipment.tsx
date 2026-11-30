@@ -122,8 +122,8 @@ function EquipmentRegister() {
                         ? <span className="inline-flex items-center gap-1 text-warn-soft text-[12.5px]"><TriangleAlert size={13} />{a.open_issues} open</span>
                         : <span className="text-slate-600">—</span>}</td>
                       <td className="td text-right whitespace-nowrap space-x-3">
-                        {a.status === 'AVAILABLE' && <button className="text-xs link" onClick={() => act(() => api.checkoutAsset(a.id))}>Check out</button>}
-                        {a.status === 'CHECKED_OUT' && <button className="text-xs link" onClick={() => act(() => api.returnAsset(a.id))}>Return</button>}
+                        {a.status === 'AVAILABLE' && !a.bin_item && <button className="text-xs link" onClick={() => act(() => api.checkoutAsset(a.id))}>Check out</button>}{/* AUD-21: smart-bin items go through the bin */}
+                        {a.status === 'CHECKED_OUT' && !a.bin_item && <button className="text-xs link" onClick={() => act(() => api.returnAsset(a.id))}>Return</button>}
                         <Link to={`/issues/new?lab=${a.lab_id}&asset=${a.id}`} className="text-xs text-slate-300 hover:text-white inline-flex items-center gap-1">
                           <Wrench size={12} />Report</Link>
                       </td>

@@ -542,7 +542,7 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
   const [busy, setBusy] = useState(false)
   const [outByWeight, setOutByWeight] = useState<{ asset_id: number; asset_tag: string; name: string; mass_g: number | null }[]>([])
   const load = useCallback(() => {
-    api.labs().then(ls => Promise.all(ls.map(l => api.binItems(l.id).then(r => r.items).catch(() => []))))
+    api.labs().then(ls => Promise.all(ls.map(l => api.binItems(l.id, true).then(r => r.items).catch(() => []))))   // AUD-20
       .then(all => setItems(all.flat())).catch(() => setItems([]))
     // Taken out by hand (owner 2026-11-29): the bin's weight says these are not inside.
     api.labs().then(ls => ls[0] && api.binReconcile(ls[0].id)).then(r => setOutByWeight(r ? r.out_by_weight : []))
@@ -655,7 +655,7 @@ function BinItemList() {
   const [rec, setRec] = useState<Awaited<ReturnType<typeof api.binReconcile>> | null>(null)
   // Only what is kept in the smart bin - not fixed lab equipment.
   const load = useCallback(() => {
-    api.assets().then(a => setAssets(a.filter(x => x.bin_item || x.nfc_uid))).catch(() => setAssets([]))
+    api.assets(undefined, undefined, true).then(a => setAssets(a.filter(x => x.bin_item || x.nfc_uid))).catch(() => setAssets([]))   // AUD-20
     api.labs().then(ls => ls[0] && api.binReconcile(ls[0].id)).then(r => r && setRec(r)).catch(() => {})
   }, [])
   useEffect(() => { const t = visibleInterval(load, 10000); return () => window.clearInterval(t) }, [load])

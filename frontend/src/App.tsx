@@ -141,7 +141,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="*" element={
-          <Navigate to={`/login${loc.pathname !== '/' ? `?next=${encodeURIComponent(loc.pathname)}` : ''}`}
+          <Navigate to={`/login${loc.pathname !== '/' ? `?next=${encodeURIComponent(loc.pathname + loc.search)}` : ''}`}
                     replace />} />
       </Routes>
     )
@@ -217,7 +217,7 @@ export default function App() {
           <Route path="/admin/alerts" element={staffOnly(<Alerts />)} />
           <Route path="/admin/incidents" element={staffOnly(<Incidents />)} />
           <Route path="/admin/reliability" element={staffOnly(<Chunk><Reliability /></Chunk>)} />
-          <Route path="/admin/reports" element={staffOnly(<Chunk><Reports /></Chunk>)} />
+          <Route path="/admin/reports" element={adminOnly(<Chunk><Reports /></Chunk>)} />{/* AUD-18: as the menu (admin only) */}
           <Route path="/admin/operations" element={staffOnly(<Chunk><Operations /></Chunk>)} />
           <Route path="/admin/system" element={staffOnly(<Chunk><SystemAnalytics /></Chunk>)} />
           <Route path="/admin/health" element={staffOnly(<Chunk><HealthCenter /></Chunk>)} />
