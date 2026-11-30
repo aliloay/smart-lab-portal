@@ -51,7 +51,8 @@ foreach ($d in 'backups', 'logs') { if (-not (Test-Path $d)) { New-Item -ItemTyp
 # n8n is behind the compose profile "automation": started only when .env configures automation (as launch.bat does)
 $profileArgs = @()
 if ($envMap['AUTOMATION_WEBHOOK_BASE']) { $profileArgs = @('--profile', 'automation') }
-if ($Build) { Step 'Building images'; docker compose @profileArgs build; if ($LASTEXITCODE -ne 0) { Fail 'docker compose build failed (see the output above).' } }
+# Gemini AUD-32 (2026-11-30): `docker compose build` exits 0 WITHOUT building on Compose v5 (bake) - use the stamped builder.
+if ($Build) { Step 'Building images'; $builder = Join-Path (Join-Path $PSScriptRoot 'tools') 'deploy'; powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $builder 'build_images.ps1'); if ($LASTEXITCODE -ne 0) { Fail 'Image build failed (see the output above).' } }
 Step 'Starting services'
 docker compose @profileArgs up -d
 if ($LASTEXITCODE -ne 0) { Fail 'docker compose up failed (see the output above). Your data volumes were not touched.' }

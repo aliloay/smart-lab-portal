@@ -179,6 +179,16 @@ rem ---- Automation (n8n) is optional: on only when .env configures it ---------
 set "PROFILE="
 if exist ".env" findstr /r /c:"^AUTOMATION_WEBHOOK_BASE=..*" ".env" >nul && set "PROFILE=--profile automation"
 
+rem ---- Gemini AUD-32 (2026-11-30): never start with the .env.example placeholder secrets ----------
+if exist ".env" findstr /i /r /c:"^SECRET_KEY=change-me" /c:"^DEVICE_API_KEY=change-me" /c:"^POSTGRES_PASSWORD=change-me" ".env" >nul && (
+  echo.
+  echo  STOP: .env still holds a "change-me" placeholder secret. Generate real values first:
+  echo        py -c "import secrets; print(secrets.token_urlsafe(48))"
+  echo  The backend refuses to start in production with placeholders.
+  pause
+  exit /b 1
+)
+
 rem ---- Addresses ----------------------------------------------------------------
 rem The address phones and the ESP32 boards must use: the adapter with a
 rem default gateway (Wi-Fi or hotspot), not VMware/WSL virtual adapters.
