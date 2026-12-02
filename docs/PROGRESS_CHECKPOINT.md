@@ -1,5 +1,11 @@
 # Progress checkpoint - Smart Lab master completion mission
 
+## UPDATE 2026-12-03 - Gemini final audit remediated, live backend ca1eaed / frontend 6304684 (not pushed)
+- 38 findings checked against the code: 31 fixed, 1 partly, 6 left with a reason: reports/claude-remediation-gemini-final-audit-2026-11-30/REMEDIATION.md. Snapshot: tag pre-gemini-fixes-20261130, backups/pre_gemini_fixes_20261130.dump.
+- Tests: backend 1073 passed / 3 skipped (3 Dec), cameras 462, robots 51, knowledge 115, relay+ops 41, pc_agent 45, face server 24, frontend 27 + tsc + build.
+- Firmware compiled, NOT flashed: Master portal-1.4, reuse-mod-0.11, consumable bin, ESP32-CAM (core 3.2.1). Flash at the next bench session (fresh --build-path, check [BOOT]). Face server / knowledge / camera changes go live at the next launch.bat.
+- Study: Lesson 1 and 2 decks https://claude.ai/artifact/HaWCesLmDVbQdkRYdpFphr and https://claude.ai/artifact/19dQi7nnvuMm73CjvbnXZo (emailed). Lesson 3 after the owner answers Lessons 1-2.
+
 ## UPDATE 2026-11-29 - home bench: door + reusable bin fixed, portal 1a9d7db LIVE (not pushed)
 - Door: 1N4007 fitted on the lock; Master portal-1.3 turns the 21 Nov relock guard off (PN532 never woke from PowerDown). 22/22 cycles, 0 reader failures.
 - Reusable bin reuse-mod-0.7: HX711 reset rate limit, idle drift tracking, no heartbeat during servo moves; recalibrated (104 g -> 104.0 g); 6/6 checkout/return MATCH. Portal: Tare scale, Remove item (RETIRED, history kept), items grouped by type with New bin / Add item.
