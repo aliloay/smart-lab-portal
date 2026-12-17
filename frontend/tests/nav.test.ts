@@ -13,7 +13,8 @@ const OLD_ADMIN = [...OLD_STAFF, '/admin/emergency', '/admin/reports', '/admin/s
 
 const pages = (role?: string) => pagesFor(role).map(p => p.to)
 // /share is the Screen sharing tab for staff, /notifications is the bell; both stay addresses and palette entries
-const moved = (p: string) => p === '/share' ? '/admin/equipment?tab=pcs' : p
+const moved = (p: string) => p === '/share' ? '/admin/equipment?tab=pcs'
+  : ['/admin/alerts', '/admin/incidents'].includes(p) ? '/admin/warnings' : p   // 2026-12-17: one Warnings page
 test('no page of the old menu is lost (menu, tabs or Ctrl+K), none appears twice', () => {
   // 2026-12-17 (owner): staff and admin reach the dashboard ('/') from the SMART LAB logo, not a menu item
   for (const p of OLD_STAFF) if (p !== '/') assert.ok(pages('LAB_STAFF').includes(moved(p)), p)
@@ -39,7 +40,7 @@ test('the menu: no Notifications and no Share screen for staff; safety is one gr
     assert.ok(!at(r).includes('/notifications') && !at(r).includes('/share') && !at(r).includes('/admin/security'))
     const g = navFor(r).find(x => x.id === 'safety')!
     assert.ok(!g.pinned && !g.closed)
-    assert.deepEqual(g.items.map(x => x.to), ['/admin/access', '/admin/alerts', '/admin/incidents', ...(r === 'ADMIN' ? ['/admin/emergency'] : [])])
+    assert.deepEqual(g.items.map(x => x.to), ['/admin/access', '/admin/warnings', ...(r === 'ADMIN' ? ['/admin/emergency'] : [])])
   }
 })
 test('one entry is active on each page that has tabs', () => {

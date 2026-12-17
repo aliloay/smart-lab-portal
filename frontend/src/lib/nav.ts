@@ -59,7 +59,7 @@ function operators(admin: boolean): NavGroup[] {
     // second and open at the start, so that safety stays above the fold on a laptop screen
     { id: 'safety', title: 'Access & safety', items: [
       i('/admin/access', admin ? 'Access & audit' : 'Access monitor', ShieldCheck),
-      i('/admin/alerts', 'Alerts', TriangleAlert, { badge: 'alerts' }), i('/admin/incidents', 'Incidents', Siren),
+      i('/admin/warnings', 'Warnings', TriangleAlert, { badge: 'alerts', also: ['/admin/alerts', '/admin/incidents'] }),
       ...(admin ? [i('/admin/emergency', 'Emergency', Megaphone)] : [])] },
     { id: 'live', title: 'Live operations', items: [
       i('/command', LIVE.title, Radar, { also: ['/admin/security'] }), i('/admin/operations', 'Operations Center', Activity)] },

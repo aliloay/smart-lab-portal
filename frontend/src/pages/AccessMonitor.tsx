@@ -275,7 +275,7 @@ function Sessions() {
   const [err, setErr] = useState('')
   // Same as Events: drawing every session at once froze the tab on open (owner, 2026-10-20); newest 60 first.
   const [shown, setShown] = useState(60)
-  const load = useCallback(() => api.sessions({ open_only: openOnly || undefined, limit: 2000 })
+  const load = useCallback(() => api.sessions({ open_only: openOnly || undefined, limit: 1000 })
     .then(setRows).catch(() => setRows([])), [openOnly])
   useEffect(() => { setRows(null); load() }, [load])
   useLiveMessages(m => {
