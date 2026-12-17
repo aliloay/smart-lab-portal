@@ -7,7 +7,7 @@
  * pagesFor() lists all of them for Ctrl+K. No address was removed (tests/nav.test.ts).
  */
 import {
-  Activity, Bot, Boxes, Building2, CalendarPlus, CalendarRange, Cast, Cctv, Cpu, FileText, FlaskConical, Gauge, HeartPulse,
+  Activity, Bot, Boxes, Building2, CalendarPlus, CalendarRange, Cast, Cctv, Cpu, FileText, FlaskConical, HeartPulse,
   LayoutDashboard, LineChart, LucideIcon, Megaphone, Radar, ScanLine, Settings, ShieldCheck, Siren, TriangleAlert, UserRound,
   Users, Wrench,
 } from 'lucide-react'
@@ -55,7 +55,7 @@ const STUDENT: NavGroup[] = [
 
 function operators(admin: boolean): NavGroup[] {
   return [
-    { id: 'overview', title: 'Overview', pinned: true, items: [i('/', admin ? 'System overview' : 'Lab overview', Gauge, { end: true })] },
+    // 2026-12-17 (owner): no "System overview" menu item - the SMART LAB logo (top left) opens the dashboard.
     // second and open at the start, so that safety stays above the fold on a laptop screen
     { id: 'safety', title: 'Access & safety', items: [
       i('/admin/access', admin ? 'Access & audit' : 'Access monitor', ShieldCheck),

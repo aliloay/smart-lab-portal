@@ -15,8 +15,10 @@ const pages = (role?: string) => pagesFor(role).map(p => p.to)
 // /share is the Screen sharing tab for staff, /notifications is the bell; both stay addresses and palette entries
 const moved = (p: string) => p === '/share' ? '/admin/equipment?tab=pcs' : p
 test('no page of the old menu is lost (menu, tabs or Ctrl+K), none appears twice', () => {
-  for (const p of OLD_STAFF) assert.ok(pages('LAB_STAFF').includes(moved(p)), p)
-  for (const p of OLD_ADMIN) assert.ok(pages('ADMIN').includes(moved(p)), p)
+  // 2026-12-17 (owner): staff and admin reach the dashboard ('/') from the SMART LAB logo, not a menu item
+  for (const p of OLD_STAFF) if (p !== '/') assert.ok(pages('LAB_STAFF').includes(moved(p)), p)
+  for (const p of OLD_ADMIN) if (p !== '/') assert.ok(pages('ADMIN').includes(moved(p)), p)
+  for (const r of ['ADMIN', 'LAB_STAFF']) assert.ok(!pages(r).includes('/'), r)
   for (const p of ['/', '/labs', '/book', '/bookings', '/share', '/robots', '/issues', '/notifications', '/profile']) assert.ok(pages('STUDENT').includes(p), p)
   for (const r of ['ADMIN', 'LAB_STAFF', 'STUDENT']) {
     assert.equal(new Set(at(r)).size, at(r).length)
@@ -47,7 +49,7 @@ test('one entry is active on each page that has tabs', () => {
   assert.deepEqual(tabsFor('LAB_STAFF', '/admin/security')!.tabs.map(t => t.to), ['/command', '/admin/security'])
 })
 test('active page: the dashboard only on its own address', () => {
-  const home = navFor('ADMIN')[0].items[0]
+  const home = navFor('STUDENT').flatMap(g => g.items).find(i => i.to === '/')!
   assert.ok(isHere(home, '/') && !isHere(home, '/labs'))
   const labs = navFor('ADMIN').flatMap(g => g.items).find(i => i.to === '/labs')!
   assert.ok(isHere(labs, '/labs/3') && !isHere(labs, '/labsx'))
