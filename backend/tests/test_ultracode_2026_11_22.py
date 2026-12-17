@@ -101,8 +101,12 @@ def test_completed_booking_cannot_be_reconfirmed_or_cancelled(client, db, alice,
 # ------------------------------------------------------------ K2 model question ---
 def test_robot_model_question_is_not_answered_with_the_ai_model(client, staff):
     r = client.post("/api/ai/ask", headers=auth_headers(client, staff.email), json={"question": "What model is the UR5e?"})
-    assert r.status_code == 200
-    assert r.json().get("tools_used") != ["instant:ai_model"]
+    # The instant "which AI model" answer needs no model server and always returns 200. On a runner without a model
+    # (CI) the robot question falls through to the model path and gets the readable 503, which also shows it was not
+    # taken for a question about the assistant.
+    assert r.status_code in (200, 503)
+    if r.status_code == 200:
+        assert r.json().get("tools_used") != ["instant:ai_model"]
 
 
 def test_ai_model_question_still_answered(client, staff):

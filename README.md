@@ -9,7 +9,7 @@
 ![React](https://img.shields.io/badge/React-18-20232A?logo=react&logoColor=61DAFB)
 ![ESP32](https://img.shields.io/badge/ESP32-4%20nodes-E7352C?logo=espressif&logoColor=white)
 ![YOLO](https://img.shields.io/badge/YOLO26s-person%20detection-0B7)
-![n8n](https://img.shields.io/badge/n8n-23%20workflows-EA4B71?logo=n8n&logoColor=white)
+![n8n](https://img.shields.io/badge/n8n-27%20workflow%20exports-EA4B71?logo=n8n&logoColor=white)
 
 A modular, lightweight, locally operated AIoT platform that integrates access control, vision-based presence monitoring, environmental sensing, resource management, AI agents, digital-twin visualisation and workflow automation for intelligent facility management. It runs on one local network without needing the internet for its core operations.
 
@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/e1ed5bb6-034e-4f95-a6dc-8014fa8cdffc
 
 ## Contents
 
-[Problem](#the-problem) · [Solution](#the-solution) · [Differentiators](#differentiators) · [Architecture](#system-architecture) · [Hardware](#physical-hardware-four-nodes) · [Access and vision](#access-and-vision-presence-verification) · [Environment](#environment-monitoring) · [Resources](#consumables-and-reusable-equipment) · [AI](#ai-assistants) · [Obsidian](#obsidian-knowledge-base) · [n8n](#n8n-workflow-automation) · [Digital twin](#digital-twin) · [AR](#mobile-augmented-reality) · [PCs](#computer-and-infrastructure-monitoring) · [Portal](#unified-portal) · [Local-first](#local-first-operation) · [Requirements](#requirements) · [Install and launch](#installation-and-one-command-launch) · [Configuration](#configuration) · [Firmware](#firmware) · [Testing](#testing-and-validation) · [Security](#security-and-privacy) · [Limitations](#known-limitations) · [Structure](#project-structure) · [Academic context](#academic-context) · [Licence](#licence-and-attribution)
+[Problem](#the-problem) · [Solution](#the-solution) · [Differentiators](#differentiators) · [Architecture](#system-architecture) · [Hardware](#physical-hardware-four-nodes) · [Access and vision](#access-and-vision-presence-verification) · [Environment](#environment-monitoring) · [Resources](#consumables-and-reusable-equipment) · [AI](#ai-assistants) · [Obsidian](#obsidian-knowledge-base) · [n8n](#n8n-workflow-automation) · [Digital twin](#digital-twin) · [AR](#mobile-augmented-reality) · [PCs](#computer-and-infrastructure-monitoring) · [Portal](#unified-portal) · [Lab results](#measured-in-the-lab-24-november-2026) · [Model comparisons](#how-the-models-were-chosen) · [Local-first](#local-first-operation) · [Requirements](#requirements) · [Install and launch](#installation-and-one-command-launch) · [Configuration](#configuration) · [Firmware](#firmware) · [Testing](#testing-and-validation) · [Security](#security-and-privacy) · [Limitations](#known-limitations) · [Structure](#project-structure) · [Academic context](#academic-context) · [Licence](#licence-and-attribution)
 
 ## The problem
 
@@ -46,7 +46,7 @@ One local backend that every device, camera, robot collector and PC agent report
 | Local-first | Core runs on the LAN; AI is local by default (`AI_LOCAL_ONLY=true`) |
 | Modular hardware | Four ESP32 nodes in printed enclosures, each with its own firmware and API |
 | Knowledge-assisted AI | An agent answers from the Obsidian vault and the code, with sources |
-| Workflow automation | 23 n8n workflows; the backend decides, n8n schedules and notifies |
+| Workflow automation | 27 n8n workflow exports; the backend decides, n8n schedules and notifies |
 | Read-only digital twin | UR5e mirrored from its own telemetry; robot control code exists but is disabled by configuration (`ROBOT_CONTROL=off`) - monitoring only |
 | Phone AR | Point a phone at equipment and see its live record |
 | Lightweight | One PC with a 4 GB GPU, ESP32 boards, an IP camera and a home-grade router |
@@ -143,6 +143,10 @@ A PC agent on each lab PC reports presence and screens; the portal shows a wall 
 
 ## Unified portal
 
+In December 2026 the menu was made shorter. Pages that repeated each other were joined (one Reports page with Graphs, Lab usage and Reports tabs and Excel/PDF export; Labs & bookings and Equipment & devices as tabbed pages), and pages used mostly during development (health, sensors, system, reliability, experiments, settings) left the menu. They still open from search (Ctrl+K), and no data or function was removed.
+
+![Reports page with the December 2026 menu](docs/media/portal/reports_one_page_2026-12.png)
+
 | ![Operations overview](docs/media/portal/operations_overview.png) | ![Lab PCs](docs/media/portal/lab_pcs_screen_wall.png) |
 |---|---|
 | Operations overview | All lab PC screens (names masked) |
@@ -150,6 +154,43 @@ A PC agent on each lab PC reports presence and screens; the portal shows a wall 
 | AI answer from the records | Reports |
 
 Full page-by-page guide: [docs/PORTAL_GUIDE.md](docs/PORTAL_GUIDE.md) · frontend: [docs/software/frontend.md](docs/software/frontend.md) · backend: [docs/software/backend.md](docs/software/backend.md) · API: [docs/software/api-reference.md](docs/software/api-reference.md) · database: [docs/software/database-schema.md](docs/software/database-schema.md).
+
+## Measured in the lab, 24 November 2026
+
+The last visit to the GIU Robotics Lab, with both cameras, both robots and the lab PCs running on the laptop for about an hour (16:14 to 17:12). Full numbers and their limits: [RESULTS_FOR_THE_PAPER.md](reports/final-giu-lab-evidence-2026-11-24/RESULTS_FOR_THE_PAPER.md).
+
+| | |
+|---|---|
+| ![Camera analysis rate over the hour](reports/final-giu-lab-evidence-2026-11-24/figures/fig_camera_fps.png) | ![Camera rate by number of people in view](reports/final-giu-lab-evidence-2026-11-24/figures/fig_fps_by_people.png) |
+| Both cameras held their limit of 6 analyses per second (median 6.0, 3,144 samples each) | Median rate 6.0 with up to 3 people in view; with 6 or more it fell to 4.6 and 4.1 (only 31 and 13 such samples) |
+| ![Age of robot data in the portal](reports/final-giu-lab-evidence-2026-11-24/figures/fig_robot_data_age.png) | ![TCP connect times on the lab network](reports/final-giu-lab-evidence-2026-11-24/figures/fig_tcp_connect.png) |
+| Robot data age at the 95th percentile: UR5e 0.29 s, FANUC 0.36 s | Connect times to the router, cameras and robots on the lab network |
+
+Cable pulls and a router restart were also done on purpose. Two of them found faults (old camera frames after a cable pull, and a UR5e pose shown as fresh for 47 s after the router came back); both were fixed afterwards and tested offline only, because there was no later visit.
+
+On the home bench (21 and 29 November 2026) the door unlocked within 10 ms of a matching second factor, a QR code added about 160 ms for the booking check, the lock was driven locked 0.47 s after power returned, and all five ESP32 nodes reconnected within 5.4 s of the router coming back. A card-reader freeze at every relock was traced to a missing flyback diode on the lock; with a 1N4007 fitted it passed 22 of 22 cycles. Source: [MEASUREMENTS_2026-11-21.md](docs/reports/MEASUREMENTS_2026-11-21.md).
+
+## How the models were chosen
+
+Every model in the system was picked by testing it on the lab's own data, on the same laptop (GTX 1650, 4 GB), against the alternatives. The same laptop also runs two cameras, the portal and two assistants, so the most accurate model was usually too slow to use.
+
+![Person detectors: recall against milliseconds per frame](docs/media/benchmarks/person_detectors_recall_vs_speed.png)
+
+Twelve person detectors on 123 recorded lab frames with 363 people. The larger transformers (RT-DETR-L, RF-DETR Small and Medium) found the most people but took 80 to 113 ms per frame. YOLO26s fed at the camera frame's own shape (544x960) was chosen: recall 0.923, and 0.882 on small people, at 36.4 ms. The tracker settings, the inference engines, the re-identification engine and nine published trackers were compared the same way. [CV_BENCHMARK_2026-10-26.md](docs/CV_BENCHMARK_2026-10-26.md) · [SECURITYCAM_ENGINE_AUDIT_2026-10-13.md](docs/benchmarks/SECURITYCAM_ENGINE_AUDIT_2026-10-13.md) · [REID_GPU_AUDIT_2026-10-13.md](docs/benchmarks/REID_GPU_AUDIT_2026-10-13.md)
+
+![Local language models: facts correct against answer time](docs/media/benchmarks/local_llm_accuracy_vs_time.png)
+
+Nine model and device combinations for the knowledge assistant. Qwen2.5-7B matched Qwen3-1.7B at 9 of 11 facts but was three to four times slower, so Qwen3-1.7B was chosen. The portal assistant kept Qwen2.5-1.5B, which scored 86.5% on 52 portal questions against 80.8% for Qwen3-1.7B Qwen2.5-3B scored 88.5% there, but its slowest answers (95th percentile) took 46 s against 24 s. [LOCAL_MODEL_BENCHMARK_2026-11-21.md](docs/benchmarks/LOCAL_MODEL_BENCHMARK_2026-11-21.md) · [AGENT_SPEED_REPORT_2026-10-27.md](docs/AGENT_SPEED_REPORT_2026-10-27.md)
+
+The equipment detector behind "Scan the lab" went through more training rounds than any other model. The first twelve-class YOLO11s (v2), trained on one box per photo, found 134 of the 238 objects in the multi-object photos. The rounds after it, scored against the owner's own boxes:
+
+| Version | Change | Single-object photos | Multi-object photos | Camera views |
+|---|---|---|---|---|
+| v6 (YOLOv8s) | multi-object photos boxed again by hand | 168 / 183 | 219 / 238 | 0 / 240 |
+| v7 (YOLO11s) | + 228 camera frames with people blurred | 177 / 183 | 223 / 238 | 219 / 240 |
+| **v8 (YOLO11s, deployed)** | fine-tuned on the 17 Nov lab photos and frames | **178 / 183** | **222 / 238** | **240 / 240** |
+
+Two earlier lessons: a larger model (YOLO11m) found fewer objects than the nano model, and adding 416 camera frames without boxes made every model worse. One caution: the photos were split into training and test sets by file name, not by recording session, so these figures may be optimistic. Per-model notes: [`backend/data/models/detectors.json`](backend/data/models/detectors.json).
 
 ## Local-first operation
 
@@ -197,9 +238,9 @@ On the boards (30 Nov 2026): Master `portal-1.3`, Environment `env-0.1.1`, Consu
 
 ## Testing and validation
 
-| Suite | Result (29-30 Nov 2026) |
+| Suite | Result (29-30 Nov 2026; backend 17 Dec 2026) |
 |---|---|
-| Backend (`tools/ops/test_backend_fast.ps1`) | 1060 passed, 3 skipped |
+| Backend (`tools/ops/test_backend_fast.ps1`) | 1074 passed, 3 skipped |
 | tools/security_vision | 459 passed |
 | tools/knowledge · robot_monitor · relay + ops | 114 · 51 · 41 passed |
 | Frontend | 27 unit tests, `tsc --noEmit` and `vite build` pass |
@@ -243,10 +284,10 @@ Kept separate from what exists: complete the open hardware measurements, the off
 
 ## Academic context
 
-This project is the implementation of the GIU Bachelor's thesis **"Design and Development of an Intelligent IoT-Based Smart Research Laboratory"** (German International University, Cairo, 2026). The platform title above describes the broader facility-intelligence proposition that grew from it; the thesis keeps its official title.
+This project is the implementation of the GIU Bachelor's thesis **"Design and Development of an Intelligent IoT-Based Smart Research Laboratory"** by Ali Loay (German International University, Cairo; submission 5 January 2027), supervised by Dr. Ramy Amir Shawkey Shenouda with Eng. Shehab Hesham as teaching assistant. The platform title above describes the broader facility-intelligence proposition that grew from it; the thesis keeps its official title. The thesis document itself is not published in this repository.
 
 ## Licence and attribution
 
-The project's own source code is released under the [MIT License](LICENSE), copyright Ali Loay, German International University. The work is a GIU Bachelor's thesis supervised by Dr. Ramy. The licence covers the code only: the photographs, lab footage, renders, figures, thesis documents and the overview film remain the author's and are not licensed for reuse. Stock equipment photographs keep the licences listed in [`frontend/public/equipment/ATTRIBUTION.json`](frontend/public/equipment/ATTRIBUTION.json). Third-party components keep their own licences: robot meshes (BSD-3 and others, [`frontend/public/models/README.md`](frontend/public/models/README.md)), Ultralytics YOLO weights (AGPL-3.0), OpenCV model-zoo models, and the npm/pip dependencies in `frontend/package.json` and `backend/requirements.txt`.
+The project's own source code is released under the [MIT License](LICENSE), copyright Ali Loay, German International University. The work is a GIU Bachelor's thesis supervised by Dr. Ramy Amir Shawkey Shenouda. The licence covers the code only: the photographs, lab footage, renders, figures, thesis documents and the overview film remain the author's and are not licensed for reuse. Stock equipment photographs keep the licences listed in [`frontend/public/equipment/ATTRIBUTION.json`](frontend/public/equipment/ATTRIBUTION.json). Third-party components keep their own licences: robot meshes (BSD-3 and others, [`frontend/public/models/README.md`](frontend/public/models/README.md)), Ultralytics YOLO weights (AGPL-3.0), OpenCV model-zoo models, and the npm/pip dependencies in `frontend/package.json` and `backend/requirements.txt`.
 
 Author: Ali Loay ([@aliloay](https://github.com/aliloay)).

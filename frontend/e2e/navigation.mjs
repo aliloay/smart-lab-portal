@@ -27,14 +27,14 @@ const ROLES = [
     } },
   { name: 'staff', email: 'ramy@giu-uni.de', password: (process.env.SEED_STAFF_PASSWORD ?? (() => { throw new Error('Set SEED_STAFF_PASSWORD in the environment') })()),
     journey: async page => {
-      for (const p of ['/labs', '/admin/bookings', '/admin/access', '/admin/devices',
-                       '/admin/equipment', '/admin/alerts', '/issues', '/']) await clickNav(page, p)
+      // menu of 2026-12-17: labs, devices and alerts are tabs inside these pages; the logo opens the dashboard
+      for (const p of ['/admin/bookings', '/admin/access', '/admin/warnings', '/command',
+                       '/admin/equipment', '/issues', '/admin/reports', '/admin/users']) await clickNav(page, p)
     } },
   { name: 'admin', email: 'admin@giu-uni.de', password: (process.env.SEED_ADMIN_PASSWORD ?? (() => { throw new Error('Set SEED_ADMIN_PASSWORD in the environment') })()),
     journey: async page => {
-      for (const p of ['/labs', '/admin/bookings', '/admin/access', '/admin/health',
-                       '/admin/users', '/admin/devices', '/admin/equipment', '/admin/alerts',
-                       '/admin/settings', '/admin/emergency', '/command', '/']) await clickNav(page, p)
+      for (const p of ['/admin/bookings', '/admin/access', '/admin/warnings', '/admin/emergency',
+                       '/command', '/admin/equipment', '/issues', '/admin/reports', '/admin/users']) await clickNav(page, p)
     } },
 ]
 
