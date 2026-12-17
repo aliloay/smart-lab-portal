@@ -86,7 +86,6 @@ export default function Emergency() {
               No emergency password is set. Add <span className="mono">EMERGENCY_PASSWORD=…</span> to
               the <span className="mono">.env</span> file next to docker-compose.yml and restart the backend.
             </Notice>)}
-          <Headcount />
           {st.password_set && !session && <Unlock_ onOpen={setSession} />}
 
           <section>
@@ -98,6 +97,7 @@ export default function Emergency() {
             </div>
           </section>
 
+          <Headcount />{/* 2026-12-17 (owner): controls and doors first, head count below */}
           <PcsCard pcs={st.pcs} open={!!session} run={run} />
           {session && <PasswordCard run={run} />}
         </div>
