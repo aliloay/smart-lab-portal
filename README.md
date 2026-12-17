@@ -168,7 +168,7 @@ The last visit to the GIU Robotics Lab, with both cameras, both robots and the l
 
 Cable pulls and a router restart were also done on purpose. Two of them found faults (old camera frames after a cable pull, and a UR5e pose shown as fresh for 47 s after the router came back); both were fixed afterwards and tested offline only, because there was no later visit.
 
-On the home bench (21 and 29 November 2026) the door unlocked within 10 ms of a matching second factor, a QR code added about 160 ms for the booking check, the lock was driven locked 0.47 s after power returned, and all five ESP32 nodes reconnected within 5.4 s of the router coming back. A card-reader freeze at every relock was traced to a missing flyback diode on the lock; with a 1N4007 fitted it passed 22 of 22 cycles. Source: [MEASUREMENTS_2026-11-21.md](docs/reports/MEASUREMENTS_2026-11-21.md).
+On the home bench (21 and 29 November 2026) the door unlocked within 10 ms of a matching second factor, a QR code added about 160 ms for the booking check, the lock was driven locked 0.47 s after power returned, and all five ESP32 nodes reported again within 5.4 s of the router's network being ready (about 31 s after its power returned). A card-reader freeze at every relock was traced to a missing flyback diode on the lock; with a 1N4007 fitted it passed 22 of 22 cycles. Source: [MEASUREMENTS_2026-11-21.md](docs/reports/MEASUREMENTS_2026-11-21.md).
 
 ## How the models were chosen
 

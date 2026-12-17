@@ -1,5 +1,11 @@
 # Progress checkpoint - Smart Lab master completion mission
 
+## UPDATE 2026-12-17 - final thesis package complete, README final, CI fixes
+- Thesis: 124 pages (PDF + Word + source zip), comparisons = Chapter 5, November tests = Section 4.11. Local only, untracked: reports/final-thesis-submission-2026-12-17 (checklist, build steps, ledgers, hashes inside). Never `git add` that folder.
+- Portal: menu shortened (Reports, Labs & bookings, Equipment & devices as tabbed pages; staff see the entry log only).
+- CI was red since 23 Nov: AI-model test without a model server, then old menu links in navigation.mjs and workflows.mjs. Both browser suites pass locally on a throw-away stack (72 checks; 30 steps). Backend 1074 passed / 3 skipped.
+- Open: owner reads the PDF, feedback from Dr. Ramy and Eng. Shehab, submission 5 Jan 2027. Firmware from 3 Dec still not flashed.
+
 ## UPDATE 2026-12-03 - Gemini final audit remediated, live backend ca1eaed / frontend 6304684 (not pushed)
 - 38 findings checked against the code: 31 fixed, 1 partly, 6 left with a reason: reports/claude-remediation-gemini-final-audit-2026-11-30/REMEDIATION.md. Snapshot: tag pre-gemini-fixes-20261130, backups/pre_gemini_fixes_20261130.dump.
 - Tests: backend 1073 passed / 3 skipped (3 Dec), cameras 462, robots 51, knowledge 115, relay+ops 41, pc_agent 45, face server 24, frontend 27 + tsc + build.
