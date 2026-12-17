@@ -7,8 +7,8 @@
  * pagesFor() lists all of them for Ctrl+K. No address was removed (tests/nav.test.ts).
  */
 import {
-  Activity, Bot, Boxes, Building2, CalendarPlus, CalendarRange, Cast, Cctv, Cpu, FileText, FlaskConical, HeartPulse,
-  LayoutDashboard, LineChart, LucideIcon, Megaphone, Radar, ScanLine, Settings, ShieldCheck, Siren, TriangleAlert, UserRound,
+  Activity, Bot, Boxes, Building2, CalendarPlus, CalendarRange, Cast, Cctv, Cpu, FileText, HeartPulse,
+  LayoutDashboard, LineChart, LucideIcon, Megaphone, Radar, ShieldCheck, Siren, TriangleAlert, UserRound,
   Users, Wrench,
 } from 'lucide-react'
 
@@ -70,11 +70,10 @@ function operators(admin: boolean): NavGroup[] {
       i('/labs', 'Laboratories', Building2),
       i('/admin/bookings', admin ? 'Bookings' : 'Reservations', CalendarRange, { badge: 'pending', also: ['/bookings', '/book'] })] },
     { id: 'intelligence', title: 'Intelligence', closed: true, items: [
-      i('/admin/health', INSIGHT.title, HeartPulse, { also: INSIGHT.tabs.filter(t => admin || !t.admin).map(t => t.to).slice(1) }),
-      i('/scan', 'AR scanner', ScanLine, { also: ['/phone-setup'] }), i('/admin/experiments', 'Experiments', FlaskConical)] },
+      // 2026-12-17 (owner): AR scanner (opened from the assistant), Experiments and Settings left the menu; routes stay
+      i('/admin/health', INSIGHT.title, HeartPulse, { also: INSIGHT.tabs.filter(t => admin || !t.admin).map(t => t.to).slice(1) })] },
     { id: 'admin', title: 'Administration', closed: true, items: [
-      i('/admin/users', admin ? 'Users & roles' : 'Users', Users),
-      ...(admin ? [i('/admin/settings', 'Settings', Settings)] : [])] },
+      i('/admin/users', admin ? 'Users & roles' : 'Users', Users)] },
   ]
 }
 const STAFF = operators(false)
@@ -103,6 +102,9 @@ export function pagesFor(role: string | undefined): { to: string; label: string;
     eq('register', 'Equipment register')
     add('/robots', 'Robots', 'Lab equipment')
     add('/book', 'New booking', 'Lab management')
+    add('/scan', 'AR scanner', 'Hidden pages')
+    add('/admin/experiments', 'Experiments', 'Hidden pages')
+    if (role === 'ADMIN') add('/admin/settings', 'Settings', 'Hidden pages')
     add('/scan/markers', 'AR markers', 'AR scanner')
     add('/phone-setup', 'Phone setup', 'AR scanner')
     add('/demo', 'Simulation', 'Administration')
