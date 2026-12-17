@@ -31,7 +31,7 @@ export interface PageSet { id: 'live' | 'insight'; title: string; tabs: PageTab[
 const i = (to: string, label: string, icon: LucideIcon, extra: Partial<NavEntry> = {}): NavEntry => ({ to, label, icon, ...extra })
 
 const LIVE: PageSet = { id: 'live', title: 'Live Monitoring', tabs: [
-  { to: '/command', label: 'IoT & sensors', icon: Radar }, { to: '/admin/security', label: 'Security cameras', icon: Cctv }] }
+  { to: '/command', label: 'Live lab', icon: Radar }, { to: '/admin/security', label: 'Security cameras', icon: Cctv }] }
 const INSIGHT: PageSet = { id: 'insight', title: 'Analytics & health', tabs: [
   { to: '/admin/health', label: 'Health Center', icon: HeartPulse }, { to: '/admin/sensors', label: 'Sensors', icon: LineChart },
   { to: '/admin/system', label: 'System', icon: Activity }, { to: '/admin/reliability', label: 'Reliability', icon: ShieldCheck },
