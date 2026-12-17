@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Activity, Bot, Boxes, Camera, DoorOpen, Monitor, Thermometer, TriangleAlert, Workflow } from 'lucide-react'
 import { api } from '../lib/api'
+import { exportExcel, exportPdf } from '../lib/exportTable'
 import { PageHeader, Spinner, ErrorBanner } from '../components/ui'
 import SystemHealthBoard from '../components/SystemHealthBoard'
 import AnomalyPanel from '../components/AnomalyPanel'
@@ -58,7 +59,25 @@ function Stacked({ title, sub, p, y, height = 240 }: { title: string; sub: strin
 
 const SYS_CACHE = new Map<number, Sys>()
 
-export default function SystemAnalytics() {
+// 2026-12-17 (owner): one table of every daily series, for Excel / PDF
+const sum = (r: Record<string, number | string>, keys: string[]) => keys.reduce((a, k) => a + (Number(r[k]) || 0), 0)
+function dailyTable(d: Sys) {
+  const days = new Map<string, (string | number)[]>()
+  const cols: [string, (day: string) => number | string][] = []
+  const pivot = (name: string, p: Pivot) => { const m = new Map(p.series.map(r => [String(r.day), sum(r, p.keys)])); cols.push([name, day => m.get(day) ?? '']) }
+  pivot('Door events', d.door)
+  const env = new Map(d.environment.series.map(r => [String(r.day), r]))
+  const num = (v: unknown) => v == null || v === '' ? '' : Math.round(Number(v) * 10) / 10
+  cols.push(['Temperature avg °C', day => num(env.get(day)?.temperature_avg)], ['Humidity avg %', day => num(env.get(day)?.humidity_avg)])
+  pivot('Robot events', d.robots); pivot('Robot movements', d.robot_movements); pivot('Inventory transactions', d.inventory_tx)
+  pivot('Camera events', d.cameras); pivot('PC hours', d.pcs); pivot('Automation events', d.automation); pivot('Alerts', d.alerts)
+  const all = new Set<string>([...[d.door, d.robots, d.robot_movements, d.inventory_tx, d.cameras, d.pcs, d.automation, d.alerts]
+    .flatMap(p => p.series.map(r => String(r.day))), ...env.keys()])
+  for (const day of [...all].sort()) days.set(day, [day, ...cols.map(([, f]) => f(day))])
+  return { headers: ['Day (UTC)', ...cols.map(c => c[0])], rows: [...days.values()] }
+}
+
+export default function SystemAnalytics({ embedded = false }: { embedded?: boolean }) {
   const [days, setDays] = useState(30)
   const [d, setD] = useState<Sys | null>(null)
   const [error, setError] = useState('')
@@ -74,19 +93,21 @@ export default function SystemAnalytics() {
 
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="Analytics" title="System analytics"
+      {!embedded && <><PageHeader eyebrow="Analytics" title="System analytics"
         sub="Every subsystem of the lab from its own records - door, environment, robots, consumables, cameras, PCs and automations." />
       <SystemHealthBoard />
-      <AnomalyPanel />
+      <AnomalyPanel /></>}
       <div className="flex flex-wrap items-center gap-2">
         {[7, 30, 90].map(n => <button key={n} onClick={() => setDays(n)}
           className={`px-3 py-1.5 rounded-lg text-[13px] border ${days === n ? 'bg-accent-500/20 border-accent-400/60 text-white' : 'border-ink-600 text-slate-300'}`}>Last {n} days</button>)}
-        {d && <span className="ml-auto text-[12px] text-slate-500">Generated {new Date(d.generated_at).toLocaleString()} · days in UTC</span>}
+        {d && <><button className="btn-ghost btn-sm ml-auto" onClick={() => { const t = dailyTable(d); exportExcel(`smart-lab-graphs-${d.days}d`, 'Daily', t.headers, t.rows) }}>Excel</button>
+          <button className="btn-ghost btn-sm" onClick={() => { const t = dailyTable(d); try { exportPdf('Smart Lab - daily graphs data', `Last ${d.days} days · generated ${new Date(d.generated_at).toLocaleString()}`, t.headers, t.rows) } catch (e) { setError((e as Error).message) } }}>PDF</button></>}
+        {d && <span className="text-[12px] text-slate-500">Generated {new Date(d.generated_at).toLocaleString()} · days in UTC</span>}
       </div>
       {error && <ErrorBanner message={error} onDismiss={() => setError('')} />}
       {!d ? <Spinner label="Aggregating all subsystems" /> : <>
         {/* data sources */}
-        <div className="card p-4">
+        {!embedded && <div className="card p-4">
           <div className="text-[13px] font-semibold text-slate-200 mb-3 flex items-center gap-2"><Activity size={15} /> Data sources - how fresh each one is</div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2">
             {SOURCES.map(([k, name, ic]) => { const f = d.freshness[k]; return f && (
@@ -97,7 +118,7 @@ export default function SystemAnalytics() {
               </div>) })}
           </div>
           <p className="text-[11.5px] text-slate-500 mt-2">Live = recent for that source's normal reporting rate; stale = older but within 7 days; offline = older. Devices at the university report only while powered and on the lab network.</p>
-        </div>
+        </div>}
 
         {/* totals */}
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">

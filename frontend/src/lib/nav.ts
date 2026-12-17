@@ -7,8 +7,8 @@
  * pagesFor() lists all of them for Ctrl+K. No address was removed (tests/nav.test.ts).
  */
 import {
-  Activity, Bot, Boxes, Building2, CalendarPlus, CalendarRange, Cast, Cctv, Cpu, FileText, HeartPulse,
-  LayoutDashboard, LineChart, LucideIcon, Megaphone, Radar, ShieldCheck, Siren, TriangleAlert, UserRound,
+  Bot, Boxes, Building2, CalendarPlus, CalendarRange, Cast, Cctv, Cpu, FileText, 
+  LayoutDashboard, LucideIcon, Megaphone, Radar, ShieldCheck, Siren, TriangleAlert, UserRound,
   Users, Wrench,
 } from 'lucide-react'
 
@@ -32,16 +32,13 @@ const i = (to: string, label: string, icon: LucideIcon, extra: Partial<NavEntry>
 
 const LIVE: PageSet = { id: 'live', title: 'Live Monitoring', tabs: [
   { to: '/command', label: 'Live lab', icon: Radar }, { to: '/admin/security', label: 'Security cameras', icon: Cctv }] }
-const INSIGHT: PageSet = { id: 'insight', title: 'Analytics & health', tabs: [
-  { to: '/admin/health', label: 'Health Center', icon: HeartPulse }, { to: '/admin/sensors', label: 'Sensors', icon: LineChart },
-  { to: '/admin/system', label: 'System', icon: Activity }, { to: '/admin/reliability', label: 'Reliability', icon: ShieldCheck },
-  { to: '/admin/reports', label: 'Reports', icon: FileText, admin: true }] }
+
 const operator = (role?: string) => role === 'ADMIN' || role === 'LAB_STAFF'
 
 /** The tab strip of the page at `path`, or null. */
 export function tabsFor(role: string | undefined, path: string): PageSet | null {
   if (!operator(role)) return null
-  const s = [LIVE, INSIGHT].find(x => x.tabs.some(t => t.to === path))
+  const s = [LIVE].find(x => x.tabs.some(t => t.to === path))
   return s ? { ...s, tabs: s.tabs.filter(t => !t.admin || role === 'ADMIN') } : null
 }
 
@@ -71,7 +68,9 @@ function operators(admin: boolean): NavGroup[] {
       i('/admin/bookings', admin ? 'Bookings' : 'Reservations', CalendarRange, { badge: 'pending', also: ['/bookings', '/book'] })] },
     { id: 'intelligence', title: 'Intelligence', closed: true, items: [
       // 2026-12-17 (owner): AR scanner (opened from the assistant), Experiments and Settings left the menu; routes stay
-      i('/admin/health', INSIGHT.title, HeartPulse, { also: INSIGHT.tabs.filter(t => admin || !t.admin).map(t => t.to).slice(1) })] },
+      // 2026-12-17 (owner): one Reports page (Graphs | Lab usage | Reports); Health Center, Sensors, System and
+      // Reliability left the menu (Ctrl+K still opens them; System redirects here)
+      i('/admin/reports', 'Reports', FileText, { also: ['/admin/system', '/admin/operations'] })] },
     { id: 'admin', title: 'Administration', closed: true, items: [
       i('/admin/users', admin ? 'Users & roles' : 'Users', Users)] },
   ]
@@ -92,7 +91,7 @@ export function pagesFor(role: string | undefined): { to: string; label: string;
   const out = navFor(role).flatMap(g => g.items.map(x => ({ to: x.to, label: x.label, section: g.title })))
   const add = (to: string, label: string, section: string) => { if (!out.some(p => p.to === to)) out.push({ to, label, section }) }
   if (operator(role)) {
-    for (const s of [LIVE, INSIGHT]) for (const t of s.tabs) if (!t.admin || role === 'ADMIN') add(t.to, t.label, s.title)
+    for (const s of [LIVE]) for (const t of s.tabs) if (!t.admin || role === 'ADMIN') add(t.to, t.label, s.title)
     const eq = (tab: string, label: string) => add(`/admin/equipment?tab=${tab}`, label, 'Lab equipment')
     eq('robots', 'Robots & digital twins')
     eq('pcs', 'PCs & screen sharing')
@@ -102,6 +101,9 @@ export function pagesFor(role: string | undefined): { to: string; label: string;
     eq('register', 'Equipment register')
     add('/robots', 'Robots', 'Lab equipment')
     add('/book', 'New booking', 'Lab management')
+    add('/admin/health', 'Health Center', 'Hidden pages')
+    add('/admin/sensors', 'Sensors', 'Hidden pages')
+    add('/admin/reliability', 'Reliability', 'Hidden pages')
     add('/scan', 'AR scanner', 'Hidden pages')
     add('/admin/experiments', 'Experiments', 'Hidden pages')
     if (role === 'ADMIN') add('/admin/settings', 'Settings', 'Hidden pages')

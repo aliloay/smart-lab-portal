@@ -94,7 +94,7 @@ registerChunks({
   '/admin/access': loadAccessMonitor, '/admin/devices': loadDevices, '/admin/equipment': loadEquipment,
   '/admin/security': loadSecurity, '/admin/alerts': loadAlerts, '/admin/users': loadUsers, '/admin/settings': loadSettings,
   '/admin/emergency': loadEmergency, '/issues': loadIssueList, '/notifications': loadNotifications, '/profile': loadProfile,
-  '/admin/reports': () => import('./pages/Reports'), '/admin/operations': () => import('./pages/Operations'),
+  '/admin/reports': () => import('./pages/ReportsHub'), '/admin/operations': () => import('./pages/Operations'),
   '/command': () => import('./pages/CommandCenter'), '/robots': () => import('./pages/Robots'),
   '/admin/incidents': () => import('./pages/Incidents'), '/admin/warnings': () => import('./pages/Warnings'), '/admin/reliability': () => import('./pages/Reliability'),
   '/admin/health': () => import('./pages/HealthCenter'), '/admin/sensors': () => import('./pages/SensorAnalytics'),
@@ -103,9 +103,7 @@ registerChunks({
 })
 
 // Charts pull in Recharts; load them only when a chart page is opened.
-const Reports = lazy(() => import('./pages/Reports'))
-const Operations = lazy(() => import('./pages/Operations'))
-const SystemAnalytics = lazy(() => import('./pages/SystemAnalytics'))
+const ReportsHub = lazy(() => import('./pages/ReportsHub'))
 // Command Center and robot pages carry three.js: loaded only when opened.
 const CommandCenter = lazy(() => import('./pages/CommandCenter'))
 const Robots = lazy(() => import('./pages/Robots'))
@@ -219,9 +217,9 @@ export default function App() {
           <Route path="/admin/incidents" element={staffOnly(<Incidents />)} />
           <Route path="/admin/warnings" element={staffOnly(<Warnings />)} />{/* 2026-12-17: alerts + incidents in one page */}
           <Route path="/admin/reliability" element={staffOnly(<Chunk><Reliability /></Chunk>)} />
-          <Route path="/admin/reports" element={adminOnly(<Chunk><Reports /></Chunk>)} />{/* AUD-18: as the menu (admin only) */}
-          <Route path="/admin/operations" element={staffOnly(<Navigate to="/issues?view=graphs" replace />)} />
-          <Route path="/admin/system" element={staffOnly(<Chunk><SystemAnalytics /></Chunk>)} />
+          <Route path="/admin/reports" element={staffOnly(<Chunk><ReportsHub /></Chunk>)} />{/* 2026-12-17: graphs for staff; the Reports tab stays admin only (AUD-18) */}
+          <Route path="/admin/operations" element={staffOnly(<Navigate to="/admin/reports?tab=usage" replace />)} />
+          <Route path="/admin/system" element={staffOnly(<Navigate to="/admin/reports" replace />)} />
           <Route path="/admin/health" element={staffOnly(<Chunk><HealthCenter /></Chunk>)} />
           <Route path="/admin/sensors" element={staffOnly(<Chunk><SensorAnalytics /></Chunk>)} />
           <Route path="/demo" element={staffOnly(<Simulation />)} />

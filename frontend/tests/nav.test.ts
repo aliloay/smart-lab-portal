@@ -14,7 +14,7 @@ const OLD_ADMIN = [...OLD_STAFF, '/admin/emergency', '/admin/reports', '/admin/s
 const pages = (role?: string) => pagesFor(role).map(p => p.to)
 // /share is the Screen sharing tab for staff, /notifications is the bell; both stay addresses and palette entries
 const moved = (p: string) => p === '/share' ? '/admin/equipment?tab=pcs'
-  : ['/admin/alerts', '/admin/incidents'].includes(p) ? '/admin/warnings' : p === '/admin/operations' ? '/issues' : p   // 2026-12-17: one Warnings page
+  : ['/admin/alerts', '/admin/incidents'].includes(p) ? '/admin/warnings' : ['/admin/operations', '/admin/system'].includes(p) ? '/admin/reports' : p   // 2026-12-17: one Warnings page
 test('no page of the old menu is lost (menu, tabs or Ctrl+K), none appears twice', () => {
   // 2026-12-17 (owner): staff and admin reach the dashboard ('/') from the SMART LAB logo, not a menu item
   for (const p of OLD_STAFF) if (p !== '/') assert.ok(pages('LAB_STAFF').includes(moved(p)), p)
@@ -31,9 +31,9 @@ test('roles: students and unknown roles get no staff page, staff no administrato
     assert.ok(pages(r).every(p => !p.startsWith('/admin') && !['/command', '/monitor', '/exhibit', '/wall', '/scan', '/demo'].includes(p)))
     assert.equal(tabsFor(r, '/command'), null)
   }
-  for (const p of ['/admin/emergency', '/admin/settings', '/admin/reports']) assert.ok(!pages('LAB_STAFF').includes(p), p)
-  assert.ok(!tabsFor('LAB_STAFF', '/admin/health')!.tabs.some(t => t.to === '/admin/reports'))
-  assert.ok(tabsFor('ADMIN', '/admin/health')!.tabs.some(t => t.to === '/admin/reports'))
+  for (const p of ['/admin/emergency', '/admin/settings']) assert.ok(!pages('LAB_STAFF').includes(p), p)
+  // 2026-12-17: Reports (graphs) for staff too; its Reports tab is admin only (ReportsHub)
+  assert.ok(at('LAB_STAFF').includes('/admin/reports') && at('ADMIN').includes('/admin/reports'))
 })
 test('the menu: no Notifications and no Share screen for staff; safety is one group, open at the start', () => {
   for (const r of ['ADMIN', 'LAB_STAFF']) {
@@ -44,7 +44,7 @@ test('the menu: no Notifications and no Share screen for staff; safety is one gr
   }
 })
 test('one entry is active on each page that has tabs', () => {
-  for (const [p, to] of [['/admin/security', '/command'], ['/admin/reliability', '/admin/health'], ['/admin/reports', '/admin/health'],
+  for (const [p, to] of [['/admin/security', '/command'], ['/admin/system', '/admin/reports'], ['/admin/reports', '/admin/reports'],
                          ['/bookings/4', '/admin/bookings'], ['/equipment/7', '/admin/equipment'], ['/admin/equipment', '/admin/equipment']])
     assert.deepEqual(navFor('ADMIN').flatMap(g => g.items).filter(e => isHere(e, p)).map(e => e.to), [to], p)
   assert.deepEqual(tabsFor('LAB_STAFF', '/admin/security')!.tabs.map(t => t.to), ['/command', '/admin/security'])
