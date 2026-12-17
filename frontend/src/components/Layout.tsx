@@ -4,7 +4,6 @@ import { useNewVersion } from '../lib/freshness'
 import { startJankProbe } from '../lib/jankProbe'
 import { AnimatePresence, m as motion } from 'framer-motion'
 import { ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, Sparkles, UserRound, Wrench, X } from 'lucide-react'
-import DoorStatus from './DoorStatus'
 import { ChatBubble, openChat, useChatAvailable } from './ai'
 import CommandPalette, { openPalette } from './CommandPalette'
 import { AccessSetupBanner } from './AccessSetup'
@@ -173,8 +172,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="mt-auto pt-2">
-          {/* The spare space under the navigation: the door, at a glance. */}
-          <div className={WIDE}><DoorStatus onNavigate={() => setOpen(false)} /></div>
+          {/* 2026-12-17 (owner): the door status box left the sidebar (Labs & bookings and Live Monitoring show it) */}
 
           {/* Phones have no desktop top bar, so the university mark sits here. */}
           <div className="lg:hidden px-5 pb-3">
