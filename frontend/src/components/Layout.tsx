@@ -163,9 +163,6 @@ export default function Layout({ children }: { children: ReactNode }) {
           room, and simply follows the menu on short screens - it never takes
           space from a navigation item. */}
       <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
-        <button type="button" onClick={openPalette} aria-label="Search (Ctrl K)" title="Search (Ctrl K)"
-          className="lg:group-data-[compact=true]/side:justify-center mx-3 mb-2 flex items-center gap-2 rounded-xl border border-ink-600 px-3 py-1.5 text-[12.5px] text-slate-400 hover:text-slate-200 hover:border-ink-500">
-          <Search size={14} /> <span className={WIDE}>Search</span> <kbd className={`ml-auto text-[10px] border border-ink-600 rounded px-1 ${WIDE}`}>Ctrl K</kbd></button>
         <nav className="px-3 pb-3" aria-label="Main">
           <SideNav badges={badges} onNavigate={() => setOpen(false)} />
           <AssistantNav onNavigate={() => setOpen(false)} />
@@ -219,6 +216,9 @@ export default function Layout({ children }: { children: ReactNode }) {
           <SmartLabMark size={28} />
           <Wordmark compact />
         </Link>
+        <button type="button" onClick={openPalette} aria-label="Search" className="p-2 text-slate-300 hover:text-white">
+          <Search size={18} />
+        </button>
         <SystemHealth />
         <NotificationBell />
       </header>
@@ -244,17 +244,26 @@ export default function Layout({ children }: { children: ReactNode }) {
         {/* Left: the university. Right: system and account actions. */}
         <div className="hidden lg:flex sticky top-0 z-30 items-center gap-2.5
                         h-16 px-8 bg-ink-900 border-b border-white/[0.07]">
-          <div className="mr-auto flex items-center min-w-0">
+          <div className="flex-1 flex items-center">
             <InstitutionLogo strong className="!h-10"
                              textClass="!text-[11px] !tracking-[0.14em] !text-slate-200 whitespace-nowrap" />
           </div>
-          <Link to="/issues/new" className="glass-control inline-flex items-center gap-2 px-3 text-[13px] font-medium">
+          {/* Centre: search (owner, 2026-12-17: moved here from the side menu). */}
+          <button type="button" onClick={openPalette} aria-label="Search (Ctrl K)" title="Search (Ctrl K)"
+                  className="glass-control inline-flex items-center gap-2 px-3 text-[13px] text-slate-400 hover:text-white
+                             flex-1 min-w-[5.5rem] max-w-md">
+            <Search size={15} className="shrink-0" /> <span className="truncate">Search</span>
+            <kbd className="ml-auto shrink-0 text-[10px] border border-ink-600 rounded px-1 hidden xl:inline">Ctrl K</kbd>
+          </button>
+          <div className="flex-1 flex items-center justify-end gap-2.5">
+          <Link to="/issues/new" className="glass-control inline-flex items-center gap-2 px-3 text-[13px] font-medium whitespace-nowrap">
             <Wrench size={15} /> Report an issue
           </Link>
           <span className="h-6 w-px bg-ink-600/70 mx-1" aria-hidden />
           <SystemHealth />
           <NotificationBell />
           <UserMenu />
+          </div>
         </div>
 
         <main className="flex-1">

@@ -1,5 +1,5 @@
 /**
- * Global search / command palette (Ctrl+K or Cmd+K, or the search button in the sidebar).
+ * Global search / command palette (Ctrl+K or Cmd+K, or the search button in the top bar).
  * Pages come from the user's OWN menu (so a student never sees staff pages); devices, incidents,
  * equipment and labs come from /api/search (staff only, bounded, debounced, stale requests
  * cancelled). It only navigates - nothing here starts an action on any device.
