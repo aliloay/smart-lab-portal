@@ -221,7 +221,7 @@ export default function Equipment() {
         actions={<button className="btn-primary" onClick={() => setAdding(true)}><Plus size={16} />Add equipment</button>} />
       {adding && <AddEquipment onClose={() => setAdding(false)}
         onSaved={t => { setAdding(false); setParams({ tab: t }, { replace: true }); setVersion(v => v + 1) }} />}
-      <Tabs id="equipment" tabs={TABS} value={tab} onChange={k => setParams({ tab: k }, { replace: true })} />
+      <Tabs id="equipment" tabs={TABS.filter(t => t.key !== 'register')} value={tab} onChange={k => setParams({ tab: k }, { replace: true })} />
       <div key={version} className="space-y-5 pt-5">
       {tab === 'environment' && <EnvironmentOverview />}
       {opened.robots && <div className={tab === 'robots' ? 'space-y-5' : 'hidden'}><RobotTwinPanels /></div>}
