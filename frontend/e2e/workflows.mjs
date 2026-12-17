@@ -201,7 +201,8 @@ try {
     await step('an access session page opens from the monitor (if any session exists)', async () => {
       await page.goto(`${BASE}/admin/access`)
       await page.locator('main h1').first().waitFor({ timeout: 8000 })
-      await page.getByRole('tab', { name: /Sessions/ }).click()
+      // since 2026-12-17 lab staff get the entry log directly, without the audit tabs (those are for admins)
+      if (await page.getByRole('tab').count()) throw new Error('staff see the audit tabs')
       const link = page.locator('main a[href^="/sessions/"]').first()
       await link.waitFor({ timeout: 6000 }).catch(() => {})
       if (!(await link.count())) { console.log('      (no sessions recorded in this database - skipped)'); return }
