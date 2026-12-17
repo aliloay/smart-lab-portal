@@ -183,7 +183,7 @@ function LabNetwork({ labs }: { labs: Lab[] }) {
             <span className="wl-cell-label"><b>{n.lab.code}</b>{n.lab.name}</span>
           </button>)
       })}
-      <div className={`wl-net-info ${cur ? 'is-on' : ''}`} aria-live="polite">
+      {cur && <div className="wl-net-info is-on" aria-live="polite">
         {cur ? <>
           <div className="font-mono text-[11px] text-cyan-300">{cur.lab.code}{cur.lab.location ? ` · ${cur.lab.location}` : ''}</div>
           {LAB_PHOTO[cur.lab.code] && <figure className="wl-net-photo"><img src={LAB_PHOTO[cur.lab.code].src} alt={LAB_PHOTO[cur.lab.code].alt} decoding="async" />
@@ -194,8 +194,8 @@ function LabNetwork({ labs }: { labs: Lab[] }) {
           <div className="text-[11.5px] mt-1.5 text-slate-400">
             {cur.lab.has_controller ? <span className="text-amber-300">Door access hardware installed</span> : 'No door hardware yet'}
             {cur.lab.capacity ? ` · capacity ${cur.lab.capacity}` : ''}</div>
-        </> : <span className="text-[12.5px] text-slate-400">Select a workcell to see its record. Workcells are illustrations of each lab's category.</span>}
-      </div>
+        </> : null}
+      </div>}
     </div>)
 }
 
@@ -328,7 +328,7 @@ export default function Welcome() {
           <R d={100}><h2 className="wl-h2">All labs. <span className="wl-grad">Connected.</span></h2></R>
           <R d={200}><p className="wl-p">{count || 'Every'} laboratories share one portal for bookings, secure access, equipment records and issue tracking. Select a workcell to see its record.</p></R>
           <R d={250} className="mt-2 flex flex-wrap gap-2 text-[11.5px]">
-            <Tag>Cyan path · registered in the portal</Tag><Tag tone="amber">Amber · door hardware installed ({doors})</Tag><Tag tone="slate">Structure, not live traffic</Tag>
+            <Tag>Cyan path · registered in the portal</Tag><Tag tone="amber">Amber · door hardware installed ({doors})</Tag>
           </R>
           {labs && labs.length > 0 && <R d={300} className="mt-8"><LabNetwork labs={labs} /></R>}
           {labs && labs.length > 0 && (
@@ -534,7 +534,6 @@ export default function Welcome() {
             <button type="button" onClick={enter} onPointerEnter={prime} onFocus={prime} className="wl-btn-primary">Enter Dashboard <ArrowRight size={17} /></button>
             <button type="button" onClick={enter} onPointerEnter={prime} onFocus={prime} className="wl-btn">Skip for now</button>
           </R>
-          <R d={460}><div className="mt-6 inline-flex"><Tag tone="slate">Background: ABB IRB 2400 (writing), Kinova Gen3 &amp; UR5e models · demo motion</Tag></div></R>
           <R d={500}><div className="mt-10 font-mono text-[10.5px] tracking-[.2em] text-slate-500">END OF WELCOME</div></R>
         </div>
       </Section>
