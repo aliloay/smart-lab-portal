@@ -220,7 +220,7 @@ export default function App() {
           <Route path="/admin/warnings" element={staffOnly(<Warnings />)} />{/* 2026-12-17: alerts + incidents in one page */}
           <Route path="/admin/reliability" element={staffOnly(<Chunk><Reliability /></Chunk>)} />
           <Route path="/admin/reports" element={adminOnly(<Chunk><Reports /></Chunk>)} />{/* AUD-18: as the menu (admin only) */}
-          <Route path="/admin/operations" element={staffOnly(<Chunk><Operations /></Chunk>)} />
+          <Route path="/admin/operations" element={staffOnly(<Navigate to="/issues?view=graphs" replace />)} />
           <Route path="/admin/system" element={staffOnly(<Chunk><SystemAnalytics /></Chunk>)} />
           <Route path="/admin/health" element={staffOnly(<Chunk><HealthCenter /></Chunk>)} />
           <Route path="/admin/sensors" element={staffOnly(<Chunk><SensorAnalytics /></Chunk>)} />

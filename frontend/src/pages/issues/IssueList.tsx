@@ -15,12 +15,25 @@ import {
 } from '../../components/ui'
 
 const IssueAnalytics = lazy(() => import('./IssueAnalytics'))
+const Operations = lazy(() => import('../Operations'))
 
 const SEV = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 } as const
 
 export default function IssueList() {
   const { user } = useAuth()
-  return isStaff(user) ? <MaintenanceQueuePage admin={isAdmin(user)} /> : <MyReports />
+  const [params, setParams] = useSearchParams()
+  if (!isStaff(user)) return <MyReports />
+  // 2026-12-17 (owner): the Operations Center graphs live here now (its menu item is gone)
+  const view = params.get('view') === 'graphs' ? 'graphs' : 'queue'
+  return (
+    <div>
+      <Tabs id="maintenance-view" value={view} onChange={v => setParams(v === 'graphs' ? { view: 'graphs' } : {}, { replace: true })}
+        tabs={[{ key: 'queue', label: 'Maintenance queue' }, { key: 'graphs', label: 'Lab graphs' }]} />
+      <div className="mt-4">{view === 'graphs'
+        ? <Suspense fallback={<Skeleton className="h-80" />}><Operations /></Suspense>
+        : <MaintenanceQueuePage admin={isAdmin(user)} />}</div>
+    </div>
+  )
 }
 
 // ---------------------------------------------------------------- student

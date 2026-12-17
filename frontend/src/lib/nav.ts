@@ -62,10 +62,10 @@ function operators(admin: boolean): NavGroup[] {
       i('/admin/warnings', 'Warnings', TriangleAlert, { badge: 'alerts', also: ['/admin/alerts', '/admin/incidents'] }),
       ...(admin ? [i('/admin/emergency', 'Emergency', Megaphone)] : [])] },
     { id: 'live', title: 'Live operations', items: [
-      i('/command', LIVE.title, Radar, { also: ['/admin/security'] }), i('/admin/operations', 'Operations Center', Activity)] },
+      i('/command', LIVE.title, Radar, { also: ['/admin/security'] })] },   // Operations Center: graphs moved to Maintenance (2026-12-17)
     { id: 'equipment', title: 'Lab equipment', items: [
       i('/admin/equipment', 'Equipment, robots & PCs', Boxes, { also: ['/robots', '/equipment'] }),
-      i('/admin/devices', 'System devices', Cpu), i('/issues', 'Maintenance', Wrench, { badge: 'issues' })] },
+      i('/admin/devices', 'System devices', Cpu), i('/issues', 'Maintenance', Wrench, { badge: 'issues', also: ['/admin/operations'] })] },
     { id: 'lab', title: 'Lab management', items: [
       i('/labs', 'Laboratories', Building2),
       i('/admin/bookings', admin ? 'Bookings' : 'Reservations', CalendarRange, { badge: 'pending', also: ['/bookings', '/book'] })] },
