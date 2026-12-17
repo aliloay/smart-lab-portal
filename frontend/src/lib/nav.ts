@@ -26,19 +26,24 @@ export interface NavGroup {
   closed?: boolean
 }
 export interface PageTab { to: string; label: string; icon: LucideIcon; admin?: boolean }
-export interface PageSet { id: 'live' | 'insight'; title: string; tabs: PageTab[] }
+export interface PageSet { id: 'live' | 'labs' | 'equipment'; title: string; tabs: PageTab[] }
 
 const i = (to: string, label: string, icon: LucideIcon, extra: Partial<NavEntry> = {}): NavEntry => ({ to, label, icon, ...extra })
 
 const LIVE: PageSet = { id: 'live', title: 'Live Monitoring', tabs: [
   { to: '/command', label: 'Live lab', icon: Radar }, { to: '/admin/security', label: 'Security cameras', icon: Cctv }] }
 
+// 2026-12-17 (owner): Laboratories + Bookings one menu item, Equipment + System devices one menu item (tabs)
+const LABS: PageSet = { id: 'labs', title: 'Labs & bookings', tabs: [
+  { to: '/labs', label: 'Laboratories', icon: Building2 }, { to: '/admin/bookings', label: 'Bookings', icon: CalendarRange }] }
+const EQUIP: PageSet = { id: 'equipment', title: 'Lab equipment', tabs: [
+  { to: '/admin/equipment', label: 'Equipment, robots & PCs', icon: Boxes }, { to: '/admin/devices', label: 'System devices', icon: Cpu }] }
 const operator = (role?: string) => role === 'ADMIN' || role === 'LAB_STAFF'
 
 /** The tab strip of the page at `path`, or null. */
 export function tabsFor(role: string | undefined, path: string): PageSet | null {
   if (!operator(role)) return null
-  const s = [LIVE].find(x => x.tabs.some(t => t.to === path))
+  const s = [LIVE, LABS, EQUIP].find(x => x.tabs.some(t => t.to === path))
   return s ? { ...s, tabs: s.tabs.filter(t => !t.admin || role === 'ADMIN') } : null
 }
 
@@ -55,17 +60,16 @@ function operators(admin: boolean): NavGroup[] {
     // 2026-12-17 (owner): no "System overview" menu item - the SMART LAB logo (top left) opens the dashboard.
     // second and open at the start, so that safety stays above the fold on a laptop screen
     { id: 'safety', title: 'Access & safety', items: [
-      i('/admin/access', admin ? 'Access & audit' : 'Access monitor', ShieldCheck),
+      i('/admin/access', admin ? 'Access & audit' : 'Entry log', ShieldCheck),
       i('/admin/warnings', 'Warnings', TriangleAlert, { badge: 'alerts', also: ['/admin/alerts', '/admin/incidents'] }),
       ...(admin ? [i('/admin/emergency', 'Emergency', Megaphone)] : [])] },
     { id: 'live', title: 'Live operations', items: [
       i('/command', LIVE.title, Radar, { also: ['/admin/security'] })] },   // Operations Center: graphs moved to Maintenance (2026-12-17)
     { id: 'equipment', title: 'Lab equipment', items: [
-      i('/admin/equipment', 'Equipment, robots & PCs', Boxes, { also: ['/robots', '/equipment'] }),
-      i('/admin/devices', 'System devices', Cpu), i('/issues', 'Maintenance', Wrench, { badge: 'issues', also: ['/admin/operations'] })] },
+      i('/admin/equipment', 'Equipment & devices', Boxes, { also: ['/robots', '/equipment', '/admin/devices'] }),
+      i('/issues', 'Maintenance', Wrench, { badge: 'issues', also: ['/admin/operations'] })] },
     { id: 'lab', title: 'Lab management', items: [
-      i('/labs', 'Laboratories', Building2),
-      i('/admin/bookings', admin ? 'Bookings' : 'Reservations', CalendarRange, { badge: 'pending', also: ['/bookings', '/book'] })] },
+      i('/admin/bookings', 'Labs & bookings', CalendarRange, { badge: 'pending', also: ['/labs', '/bookings', '/book'] })] },
     { id: 'intelligence', title: 'Intelligence', closed: true, items: [
       // 2026-12-17 (owner): AR scanner (opened from the assistant), Experiments and Settings left the menu; routes stay
       // 2026-12-17 (owner): one Reports page (Graphs | Lab usage | Reports); Health Center, Sensors, System and
@@ -91,7 +95,7 @@ export function pagesFor(role: string | undefined): { to: string; label: string;
   const out = navFor(role).flatMap(g => g.items.map(x => ({ to: x.to, label: x.label, section: g.title })))
   const add = (to: string, label: string, section: string) => { if (!out.some(p => p.to === to)) out.push({ to, label, section }) }
   if (operator(role)) {
-    for (const s of [LIVE]) for (const t of s.tabs) if (!t.admin || role === 'ADMIN') add(t.to, t.label, s.title)
+    for (const s of [LIVE, LABS, EQUIP]) for (const t of s.tabs) if (!t.admin || role === 'ADMIN') add(t.to, t.label, s.title)
     const eq = (tab: string, label: string) => add(`/admin/equipment?tab=${tab}`, label, 'Lab equipment')
     eq('robots', 'Robots & digital twins')
     eq('pcs', 'PCs & screen sharing')

@@ -52,7 +52,7 @@ test('one entry is active on each page that has tabs', () => {
 test('active page: the dashboard only on its own address', () => {
   const home = navFor('STUDENT').flatMap(g => g.items).find(i => i.to === '/')!
   assert.ok(isHere(home, '/') && !isHere(home, '/labs'))
-  const labs = navFor('ADMIN').flatMap(g => g.items).find(i => i.to === '/labs')!
+  const labs = navFor('ADMIN').flatMap(g => g.items).find(i => i.to === '/admin/bookings')!   // 2026-12-17: Labs & bookings
   assert.ok(isHere(labs, '/labs/3') && !isHere(labs, '/labsx'))
 })
 

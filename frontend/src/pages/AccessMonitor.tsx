@@ -42,14 +42,16 @@ export default function AccessMonitor() {
   const [tab, setTab] = useState<'events' | 'sessions'>('events')
   return (
     <div>
-      <PageHeader eyebrow="Security & traceability" title={isAdmin(user) ? 'Access & audit' : 'Access monitor'}
+      <PageHeader eyebrow="Security & traceability" title={isAdmin(user) ? 'Access & audit' : 'Entry log'}
         sub="Every authentication attempt and door transition, with the reason it was allowed or refused - and every occupancy session."
         actions={<Link to="/demo" className="btn-ghost"><PlayCircle size={16} />Simulation mode</Link>} />
+      {/* 2026-12-17 (owner): lab staff see the Entry log only; Lab events (the full audit) is for administrators */}
+      {isAdmin(user) ? <>
       <Tabs id="access" value={tab} onChange={setTab} tabs={[
         { key: 'events', label: 'Lab events', icon: <Activity size={14} /> },
         { key: 'sessions', label: 'Entry log', icon: <DoorOpen size={14} /> },
       ]} />
-      <div className="mt-5">{tab === 'events' ? <Events /> : <Sessions />}</div>
+      <div className="mt-5">{tab === 'events' ? <Events /> : <Sessions />}</div></> : <div className="mt-5"><Sessions /></div>}
     </div>
   )
 }
