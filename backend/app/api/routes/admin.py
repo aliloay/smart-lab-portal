@@ -48,11 +48,12 @@ def _staff(u: User) -> bool:
 # ---------------------------------------------------------------- events ---
 @router.get("/access-events", response_model=list[EventOut])
 def access_events(
-    lab_id: Optional[int] = None,
-    user_id: Optional[int] = None,
+    # 2026-12-17 (owner): every filter takes several values (?lab_id=1&lab_id=2), OR within one filter
+    lab_id: Optional[list[int]] = Query(None),
+    user_id: Optional[list[int]] = Query(None),
     booking_id: Optional[int] = None,
     event_type: Optional[list[EventType]] = Query(None),
-    method: Optional[AuthMethod] = None,
+    method: Optional[list[AuthMethod]] = Query(None),
     result: Optional[AccessResult] = None,
     reason: Optional[str] = Query(None, max_length=48),
     security_only: bool = False,
@@ -75,21 +76,21 @@ def access_events(
     would leak whether that other user has any events.
     """
     if not _staff(caller):
-        user_id = caller.id
+        user_id = [caller.id]
 
     stmt = select(AccessEvent).order_by(desc(AccessEvent.created_at)).limit(limit)
-    if lab_id is not None:
-        stmt = stmt.where(AccessEvent.lab_id == lab_id)
-    if user_id is not None:
-        stmt = stmt.where(AccessEvent.user_id == user_id)
+    if lab_id:
+        stmt = stmt.where(AccessEvent.lab_id.in_(lab_id))
+    if user_id:
+        stmt = stmt.where(AccessEvent.user_id.in_(user_id))
     if booking_id is not None:
         stmt = stmt.where(AccessEvent.booking_id == booking_id)
     if event_type:
         stmt = stmt.where(AccessEvent.event_type.in_(event_type))
     if security_only:
         stmt = stmt.where(AccessEvent.event_type.in_(SECURITY_EVENTS))
-    if method is not None:
-        stmt = stmt.where(AccessEvent.method == method)
+    if method:
+        stmt = stmt.where(AccessEvent.method.in_(method))
     if result is not None:
         stmt = stmt.where(AccessEvent.result == result)
     if reason:

@@ -10,6 +10,7 @@ import {
   DOOR_EVENTS, denialShort, denialText, endReasonText, eventLabel, eventTone, methodLabel,
 } from '../lib/labels'
 import { fmtDate, fmtDuration, fmtTimeSec, relative } from '../lib/time'
+import { exportExcel, exportPdf } from '../lib/exportTable'
 import {
   Chip, Dot, Drawer, EmptyState, ErrorBanner, KV, PageHeader, Select, Skeleton, Tabs,
 } from '../components/ui'
@@ -45,8 +46,8 @@ export default function AccessMonitor() {
         sub="Every authentication attempt and door transition, with the reason it was allowed or refused - and every occupancy session."
         actions={<Link to="/demo" className="btn-ghost"><PlayCircle size={16} />Simulation mode</Link>} />
       <Tabs id="access" value={tab} onChange={setTab} tabs={[
-        { key: 'events', label: 'Events', icon: <Activity size={14} /> },
-        { key: 'sessions', label: 'Sessions', icon: <DoorOpen size={14} /> },
+        { key: 'events', label: 'Lab events', icon: <Activity size={14} /> },
+        { key: 'sessions', label: 'Entry log', icon: <DoorOpen size={14} /> },
       ]} />
       <div className="mt-5">{tab === 'events' ? <Events /> : <Sessions />}</div>
     </div>
@@ -75,7 +76,7 @@ function Events() {
   const [labs, setLabs] = useState<Lab[]>([])
   const [users, setUsers] = useState<User[]>([])
   const [outcome, setOutcome] = useState('all')
-  const [f, setF] = useState({ lab_id: '', user_id: '', event_type: '', method: '', since: '', until: '' })
+  const [f, setF] = useState({ lab_id: [] as string[], user_id: [] as string[], event_type: [] as string[], method: [] as string[], since: '', until: '' })
   const [selected, setSelected] = useState<AccessEvent | null>(null)
   const [error, setError] = useState('')
 
@@ -86,12 +87,13 @@ function Events() {
 
   const query = useMemo(() => {
     const q: Record<string, string | string[] | number | undefined> = { limit: 400,
-      lab_id: f.lab_id || undefined, user_id: f.user_id || undefined, method: f.method || undefined,
+      lab_id: f.lab_id.length ? f.lab_id : undefined, user_id: f.user_id.length ? f.user_id : undefined,
+      method: f.method.length ? f.method : undefined,
       since: f.since ? new Date(`${f.since}T00:00`).toISOString() : undefined,
       until: f.until ? new Date(`${f.until}T23:59:59`).toISOString() : undefined }
     const o = OUTCOMES.find(x => x.key === outcome)!.q
     Object.assign(q, o)
-    if (f.event_type) q.event_type = [f.event_type]
+    if (f.event_type.length) q.event_type = f.event_type      // picked events win over the quick chip
     return q
   }, [f, outcome])
 
@@ -102,7 +104,7 @@ function Events() {
   useEffect(() => { setRows(null); load() }, [load])
 
   const reload = useRef<number>()
-  const unfiltered = outcome === 'all' && !Object.values(f).some(Boolean)
+  const unfiltered = outcome === 'all' && !Object.values(f).some(v => Array.isArray(v) ? v.length : v)
   useLiveMessages(m => {
     if (m.type !== 'access_event') return
     if (unfiltered) setRows(p => [m.event, ...(p ?? []).filter(x => x.id !== m.event.id)].slice(0, 400))
@@ -112,7 +114,7 @@ function Events() {
 
   async function exportCsv() {
     try {
-      const blob = await fetchBlob(api.exportEventsPath(f.lab_id ? Number(f.lab_id) : undefined))
+      const blob = await fetchBlob(api.exportEventsPath(f.lab_id.length === 1 ? Number(f.lab_id[0]) : undefined))
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -122,8 +124,21 @@ function Events() {
     } catch (e) { setError(e instanceof Error ? e.message : 'Export failed') }
   }
 
-  const set = (k: keyof typeof f) => (v: string) => setF(p => ({ ...p, [k]: v }))
-  const active = Object.values(f).filter(Boolean).length + (outcome !== 'all' ? 1 : 0)
+  const range = f.since || f.until ? `${f.since || 'start'} to ${f.until || 'today'}` : 'latest 400 events'
+  const eventTable = (): [string[], (string | null)[][]] => [['Date', 'Time', 'Lab', 'Event', 'Person', 'Method', 'Reason', 'Detail'],
+    (rows ?? []).map(e => [fmtDate(e.created_at), fmtTimeSec(e.created_at), e.lab_code ?? '', eventLabel(e.event_type),
+      e.user_name ?? 'Not identified', e.method ? methodLabel(e.method) : '', e.reason ? denialShort(e.reason) : '', e.message ?? ''])]
+  function exportEvents(kind: 'xls' | 'pdf') {
+    try {
+      const [h, r] = eventTable()
+      if (kind === 'xls') exportExcel(`lab-events-${f.since || 'latest'}-${f.until || new Date().toISOString().slice(0, 10)}`, 'Lab events', h, r)
+      else exportPdf('Lab events', `${range} · ${r.length} rows · exported ${new Date().toLocaleString()}`, h, r)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Export failed') }
+  }
+
+  const set = (k: 'since' | 'until') => (v: string) => setF(p => ({ ...p, [k]: v }))
+  const setMany = (k: 'lab_id' | 'user_id' | 'event_type' | 'method') => (v: string[]) => setF(p => ({ ...p, [k]: v }))
+  const active = Object.values(f).filter(v => Array.isArray(v) ? v.length : v).length + (outcome !== 'all' ? 1 : 0)
 
   return (
     <div>
@@ -140,22 +155,24 @@ function Events() {
         <div className="flex items-center gap-2 mb-3">
           <Filter size={13} className="text-slate-400" /><span className="label">Filters</span>
           {active > 0 && <button className="text-xs link inline-flex items-center gap-1"
-            onClick={() => { setF({ lab_id: '', user_id: '', event_type: '', method: '', since: '', until: '' }); setOutcome('all') }}>
+            onClick={() => { setF({ lab_id: [] as string[], user_id: [] as string[], event_type: [] as string[], method: [] as string[], since: '', until: '' }); setOutcome('all') }}>
             <X size={12} />Clear {active}</button>}
           <span className="ml-auto flex items-center gap-3">
             <span className="flex items-center gap-1.5 text-[12px] text-slate-400">
               <Dot tone={connected ? 'ok' : 'idle'} live={connected} />{connected ? 'Live' : 'Reconnecting'}</span>
-            <button onClick={exportCsv} className="btn-ghost btn-sm"><Download size={14} />Export CSV</button>
+            <button onClick={() => exportEvents('xls')} className="btn-ghost btn-sm" disabled={!rows?.length}><Download size={14} />Excel</button>
+            <button onClick={() => exportEvents('pdf')} className="btn-ghost btn-sm" disabled={!rows?.length}><Download size={14} />PDF</button>
+            <button onClick={exportCsv} className="btn-ghost btn-sm"><Download size={14} />CSV</button>
           </span>
         </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-6 gap-3">
-          <Select value={f.lab_id} onChange={set('lab_id')}
+          <MultiSelect all="All labs" value={f.lab_id} onChange={setMany('lab_id')}
                   options={[['', 'All labs'], ...labs.map(l => [String(l.id), l.code] as [string, string])]} />
-          <Select value={f.user_id} onChange={set('user_id')}
+          <MultiSelect all="Anyone" value={f.user_id} onChange={setMany('user_id')}
                   options={[['', 'Anyone'], ...users.map(u => [String(u.id), u.full_name] as [string, string])]} />
-          <Select value={f.event_type} onChange={set('event_type')}
+          <MultiSelect all="Any event" value={f.event_type} onChange={setMany('event_type')}
                   options={[['', 'Any event'], ...EVENT_TYPES.map(t => [t, eventLabel(t)] as [string, string])]} />
-          <Select value={f.method} onChange={set('method')}
+          <MultiSelect all="Any method" value={f.method} onChange={setMany('method')}
                   options={[['', 'Any method'], ...['QR', 'RFID', 'FINGERPRINT', 'FACE', 'PORTAL']
                     .map(m => [m, methodLabel(m)] as [string, string])]} />
           <input type="date" className="input" value={f.since} onChange={e => set('since')(e.target.value)} aria-label="From" />
@@ -253,17 +270,50 @@ function Events() {
 function Sessions() {
   const [rows, setRows] = useState<Session[] | null>(null)
   const [openOnly, setOpenOnly] = useState(false)
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [err, setErr] = useState('')
   // Same as Events: drawing every session at once froze the tab on open (owner, 2026-10-20); newest 60 first.
   const [shown, setShown] = useState(60)
-  const load = useCallback(() => api.sessions({ open_only: openOnly || undefined, limit: 300 })
+  const load = useCallback(() => api.sessions({ open_only: openOnly || undefined, limit: 2000 })
     .then(setRows).catch(() => setRows([])), [openOnly])
   useEffect(() => { setRows(null); load() }, [load])
   useLiveMessages(m => {
     if (m.type === 'access_event' && /^(ACCESS_GRANTED|DOOR|EXIT)/.test(m.event.event_type)) load()
   })
 
+  const inRange = (rows ?? []).filter(s => {
+    const d = new Date(s.started_at)
+    return (!from || d >= new Date(`${from}T00:00`)) && (!to || d <= new Date(`${to}T23:59:59`))
+  })
+  function exportSessions(kind: 'xls' | 'pdf') {
+    const h = ['Date', 'Entry', 'Lab', 'Person', 'Factors', 'Door opened', 'Door closed', 'Exit / end', 'Inside']
+    const r = inRange.map(s => [fmtDate(s.started_at), fmtTimeSec(s.started_at), s.lab_code, s.user_name,
+      methodLabel(s.entry_method) + (s.second_factor ? ` + ${methodLabel(s.second_factor)}` : ''),
+      s.door_opened_at ? fmtTimeSec(s.door_opened_at) : '', s.door_closed_at ? fmtTimeSec(s.door_closed_at) : '',
+      s.ended_at === null ? 'Inside now' : s.end_reason === 'EXIT_RECORDED' ? `Exit ${fmtTimeSec(s.ended_at)}` : endReasonText(s.end_reason),
+      s.duration_minutes != null ? fmtDuration(s.duration_minutes) : ''])
+    const span = from || to ? `${from || 'start'} to ${to || 'today'}` : 'all loaded entries'
+    try {
+      if (kind === 'xls') exportExcel(`entry-log-${from || 'all'}-${to || new Date().toISOString().slice(0, 10)}`, 'Entry log', h, r)
+      else exportPdf('Entry log', `${span} · ${r.length} entries · exported ${new Date().toLocaleString()}`, h, r)
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Export failed') }
+  }
+
   return (
     <div>
+      {err && <div className="mb-3"><ErrorBanner message={err} onDismiss={() => setErr('')} /></div>}
+      <div className="card p-3 mb-3 flex items-center gap-3 flex-wrap">
+        <span className="label">From</span>
+        <input type="date" className="input !w-auto" value={from} onChange={e => setFrom(e.target.value)} aria-label="From" />
+        <span className="label">To</span>
+        <input type="date" className="input !w-auto" value={to} onChange={e => setTo(e.target.value)} aria-label="To" />
+        <span className="text-[12px] text-slate-400">{inRange.length} entries</span>
+        <span className="ml-auto flex gap-2">
+          <button className="btn-ghost btn-sm" disabled={!inRange.length} onClick={() => exportSessions('xls')}><Download size={14} />Excel</button>
+          <button className="btn-ghost btn-sm" disabled={!inRange.length} onClick={() => exportSessions('pdf')}><Download size={14} />PDF</button>
+        </span>
+      </div>
       <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
         <p className="text-[13px] text-slate-400 max-w-2xl">
           A session opens when access is granted. The door closing behind someone does not end it;
@@ -276,7 +326,7 @@ function Sessions() {
       </div>
       <div className="card overflow-hidden">
         {rows === null ? <div className="p-4"><Skeleton className="h-40" /></div>
-          : rows.length === 0 ? <EmptyState icon={<DoorOpen size={20} />} title="No sessions"
+          : inRange.length === 0 ? <EmptyState icon={<DoorOpen size={20} />} title="No entries"
               detail="Sessions appear when the door grants access." />
           : (
             <div className="overflow-x-auto max-h-[64vh]">
@@ -287,7 +337,7 @@ function Sessions() {
                   <th className="th">Exit / end</th><th className="th">Inside</th><th className="th"></th>
                 </tr></thead>
                 <tbody>
-                  {rows.slice(0, shown).map(s => (
+                  {inRange.slice(0, shown).map(s => (
                     <tr key={s.id} className="tr">
                       <td className="td tnum text-slate-200">{fmtTimeSec(s.started_at)}
                         <div className="text-[11px] text-slate-500">{fmtDate(s.started_at)}</div></td>
@@ -311,14 +361,45 @@ function Sessions() {
                   ))}
                 </tbody>
               </table>
-              {rows.length > shown && (
+              {inRange.length > shown && (
                 <div className="p-3 text-center">
                   <button className="btn-ghost btn-sm" onClick={() => setShown(n => n + 200)}>
-                    Show more ({rows.length - shown} older)</button>
+                    Show more ({inRange.length - shown} older)</button>
                 </div>)}
             </div>
           )}
       </div>
+    </div>
+  )
+}
+
+
+/** Several values per filter (owner 2026-12-17: "QR valid AND face rejected"): a checkbox list; none ticked = all. */
+function MultiSelect({ all, value, onChange, options }: {
+  all: string; value: string[]; onChange: (v: string[]) => void; options: [string, string][] }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const off = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', off)
+    return () => document.removeEventListener('mousedown', off)
+  }, [open])
+  const opts = options.filter(([v]) => v !== '')
+  const label = !value.length ? all : value.length === 1 ? (opts.find(o => o[0] === value[0])?.[1] ?? '1 selected') : `${value.length} selected`
+  return (
+    <div ref={box} className="relative">
+      <button type="button" className="input w-full text-left flex items-center justify-between" aria-expanded={open}
+              onClick={() => setOpen(o => !o)}>
+        <span className={`truncate ${value.length ? 'text-white' : ''}`}>{label}</span><span className="text-slate-400 ml-2">▾</span></button>
+      {open && <div className="absolute z-30 mt-1 w-full min-w-[220px] max-h-72 overflow-auto rounded-lg border border-ink-500 bg-ink-800 shadow-xl p-1">
+        <button type="button" className="w-full text-left px-2 py-1.5 text-[13px] text-slate-300 hover:bg-white/5 rounded"
+                onClick={() => onChange([])}>{all}</button>
+        {opts.map(([v, l]) => (
+          <label key={v} className="flex items-center gap-2 px-2 py-1.5 text-[13px] text-slate-100 hover:bg-white/5 rounded cursor-pointer">
+            <input type="checkbox" className="accent-sky-500" checked={value.includes(v)}
+                   onChange={e => onChange(e.target.checked ? [...value, v] : value.filter(x => x !== v))} />{l}</label>))}
+      </div>}
     </div>
   )
 }
