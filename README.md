@@ -161,8 +161,8 @@ The last visit to the GIU Robotics Lab, with both cameras, both robots and the l
 
 | | |
 |---|---|
-| ![Camera analysis rate over the hour](reports/final-giu-lab-evidence-2026-11-24/figures/fig_camera_fps.png) | ![Camera rate by number of people in view](reports/final-giu-lab-evidence-2026-11-24/figures/fig_fps_by_people.png) |
-| Both cameras held their limit of 6 analyses per second (median 6.0, 3,144 samples each) | Median rate 6.0 with up to 3 people in view; with 6 or more it fell to 4.6 and 4.1 (only 31 and 13 such samples) |
+| ![Camera analysis rate over 45 minutes](reports/final-giu-lab-evidence-2026-11-24/figures/fig_camera_fps.png) | ![Camera rate by number of people in view](reports/final-giu-lab-evidence-2026-11-24/figures/fig_fps_by_people.png) |
+| Median 6.0 analyses per second on both cameras, the configured limit, with dips to 2.6 (the chart shows the first 45 minutes, 2,418 samples each) | Median rate 6.0 with up to 3 people in view; with 6 or more it fell to 4.6 and 4.1 (only 31 and 13 such samples) |
 | ![Age of robot data in the portal](reports/final-giu-lab-evidence-2026-11-24/figures/fig_robot_data_age.png) | ![TCP connect times on the lab network](reports/final-giu-lab-evidence-2026-11-24/figures/fig_tcp_connect.png) |
 | Robot data age at the 95th percentile: UR5e 0.29 s, FANUC 0.36 s | Connect times to the router, cameras and robots on the lab network |
 
