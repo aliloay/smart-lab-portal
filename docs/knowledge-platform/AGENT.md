@@ -3,7 +3,7 @@
 ## Use it
 
 ```powershell
-cd C:\Users\dell\OneDrive\Desktop\Bsc\codes\smart-lab-portal
+cd <the folder of this repository>
 py tools\knowledge\agent.py "Where is the Master ESP32 IP documented?"        # lookup: evidence only, no AI
 py tools\knowledge\agent.py "Why will the Smart Lab not use a PLC?"           # answer: streamed, cited
 py tools\knowledge\agent.py "Investigate why the count could go above stock_max"   # multi-step, read-only

@@ -173,7 +173,7 @@ export default function LabFloor({ tile, cam, cams = [], robots, compact = false
         <span><i className="inline-block w-2 h-2 rounded-sm align-middle mr-1" style={{ background: PC_FILL.CHANGED }} />changed</span>
         <span><i className="inline-block w-2 h-2 rounded-sm align-middle mr-1" style={{ background: PC_FILL.MOTION }} />moving, nobody at it</span>
         <span><i className="inline-block w-2 h-2 rounded-full align-middle mr-1" style={{ background: ROBOT_COLOR.MOVING }} />robot moving</span>
-        <span className="ml-auto">Approximate schematic, not to scale · people are counted, not placed</span>
+        <span className="ml-auto">Not to scale</span>
       </div>
     </div>)
 }

@@ -19,6 +19,6 @@ Measured on the development laptop (GTX 1650): about 7 analysis passes per secon
 
 ## Privacy
 
-The stream is never opened to the network (the service listens on 127.0.0.1 and the portal fetches frames with the device key). Nothing is recorded except event snapshots, deleted 30 days after staff review. The camera never actuates anything. Faces in published figures are blurred; face enrolment data stays on the engineer PC and is not in this repository.
+The stream is never opened to the network (the service listens on 127.0.0.1 and the portal fetches frames with the device key). By itself the service keeps only event snapshots. An administrator can start a video recording, which stays on the laptop. Nothing is deleted automatically: a routine that removes the snapshots of checked events after 30 days exists in the backend but is not scheduled. The camera never actuates anything. Faces in published figures are blurred; face enrolment data stays on the engineer PC and is not in this repository.
 
 See also: [yolo-models.md](yolo-models.md) · [tracking-and-presence.md](tracking-and-presence.md) · [access-camera-integration.md](access-camera-integration.md) · [limitations-and-validation.md](limitations-and-validation.md).

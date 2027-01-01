@@ -1,6 +1,6 @@
 # Physical Environment Node
 
-Firmware: [`firmware/SmartLab_Environment_Node/`](../../firmware/SmartLab_Environment_Node/) (ENVIRONMENT_NODE 0.1.0) · full wiring and bring-up: [its README](../../firmware/SmartLab_Environment_Node/README.md) · device `ENV_LAB01`, IP 192.168.1.152.
+Firmware: [`firmware/SmartLab_Environment_Node/`](../../firmware/SmartLab_Environment_Node/) (env-0.1.1 on the board) · full wiring and bring-up: [its README](../../firmware/SmartLab_Environment_Node/README.md) · device `ENV_LAB01`, IP 192.168.1.152.
 
 ![Environment Node enclosure (render of the SolidWorks CAD)](../media/hardware/environment_node_render.png)
 

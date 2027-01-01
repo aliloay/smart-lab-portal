@@ -181,8 +181,7 @@ export function SharePanel({ hasMasterPc, pcs = [] }: { hasMasterPc: boolean; pc
           </div>
         ) : (
           <div className="space-y-2">
-            <p className="text-[12.5px] text-warn-soft">Preview - only you can see this. Check it is the right screen or window and that nothing private
-              (passwords, e-mail, chats) is visible, then go live.</p>
+            <p className="text-[12.5px] text-warn-soft">Only you see this preview. Check that nothing private is visible, then go live.</p>
             <video ref={preview} autoPlay muted playsInline className="rounded-lg border border-warn/50 max-w-md w-full aspect-video bg-black object-contain" />
             <div className="flex gap-2">
               <button className="btn-primary btn-sm" disabled={busy || noTargets} onClick={() => go(() => goLive(title, targets))}><Cast size={13} /> Go live</button>
@@ -202,7 +201,7 @@ export function SharePanel({ hasMasterPc, pcs = [] }: { hasMasterPc: boolean; pc
         </div>
       )}
       {!secure && !st?.active && <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-slate-400">
-        <span>Browsers allow screen capture only on the secure address. Sharing from the master PC works from here.</span>
+        <span>Sharing this screen needs the secure address.</span>
         <a className="btn-ghost btn-sm" href={`https://${window.location.hostname}${window.location.pathname}${window.location.search}`}>
           Switch to https://{window.location.hostname}</a>
         <span className="text-slate-500">(a warning there means this computer does not trust the lab certificate yet: import
@@ -213,8 +212,7 @@ export function SharePanel({ hasMasterPc, pcs = [] }: { hasMasterPc: boolean; pc
             ? <span className="text-[12px] text-warn-soft px-4 text-center">No picture from the shared window yet - it may be
                 minimized or closed. Restore it, or press Stop sharing and share a whole screen instead.</span>
             : <span className="text-[12px] text-slate-400">Waiting for the first frame…</span>}</div>}
-      <p className="text-[11px] text-slate-500">The chosen lab PCs show it full screen, above everything, within a second or two, and go back when you stop;
-        anyone signed in can also open /share. Nothing is recorded.</p>
+      <p className="text-[11px] text-slate-500">Nothing is recorded.</p>
       {error && <p className="text-[12px] text-bad-soft">{error}</p>}
     </div>
   )
@@ -260,7 +258,7 @@ export function ScreenWall({ pcs, onClose }: { pcs: WallPc[]; onClose: () => voi
       <div className="flex flex-wrap items-center gap-3 mb-4">
         <LayoutGrid size={18} className="text-accent-300" />
         <h2 className="text-white font-semibold text-lg">All lab PC screens</h2>
-        <span className="text-[12px] text-slate-400">Each PC shows a notice while it is viewed · nothing is recorded · click a screen to enlarge</span>
+        <span className="text-[12px] text-slate-400">Each PC shows a notice while it is viewed. Nothing is recorded.</span>
         <button className="btn-ghost btn-sm ml-auto" onClick={onClose}><X size={14} /> Close</button>
       </div>
       {pcs.length === 0 ? <p className="text-slate-400">No lab PC is reporting.</p> :

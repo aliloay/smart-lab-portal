@@ -1,4 +1,4 @@
-# Bring-up tools (physical validation, thesis Chapter 4)
+# Bring-up tools (physical validation, thesis Chapter 5)
 
 Results go in [docs/BRINGUP_LOG.md](../../docs/BRINGUP_LOG.md) - only measured values.
 

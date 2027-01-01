@@ -24,6 +24,6 @@ export default function BackToPortal({ to = '/command', className = '' }: { to?:
   return (
     <button type="button" onClick={() => nav(to)} title="Back to the portal (Esc)"
             className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[.12] bg-white/[.04] px-2.5 py-1.5 text-[12px] font-medium text-slate-200 hover:border-cyan-400/50 hover:text-white ${className}`}>
-      <ArrowLeft size={14} /> Portal <kbd className="ml-0.5 rounded border border-white/15 px-1 text-[10px] text-slate-400">Esc</kbd>
+      <ArrowLeft size={14} /> Portal <kbd className="ml-0.5 rounded border border-white/15 px-1 text-[11px] text-slate-400">Esc</kbd>
     </button>)
 }

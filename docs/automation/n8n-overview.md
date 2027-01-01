@@ -12,6 +12,6 @@ flowchart LR
   N --> R["Record Run<br/>/api/automation/runs"]
 ```
 
-That pattern covers most of the 23 workflows; reports (06 daily, 07 weekly, 22 robotics daily) call a report endpoint and send it to administrators. Examples of cross-system rules: **16 Stock change with nobody inside** (consumables × access sessions), **03 Access denial intelligence**, **13 Environment hazard escalation**, **19 Robot running without a booking**, **23 Emergency: warn people inside, check the door**.
+That pattern covers most of the 23 numbered laboratory workflows; reports (06 daily, 07 weekly, 22 robotics daily) call a report endpoint and send it to administrators. Examples of cross-system rules: **16 Stock change with nobody inside** (consumables × access sessions), **03 Access denial intelligence**, **13 Environment hazard escalation**, **19 Robot running without a booking**, **23 Emergency: warn people inside, check the door**.
 
 Inventory with triggers, steps and endpoints: [workflow-inventory.md](workflow-inventory.md). Deployment: [workflow-deployment.md](workflow-deployment.md). Credentials: [credentials-and-security.md](credentials-and-security.md). Troubleshooting: [workflow-troubleshooting.md](workflow-troubleshooting.md).

@@ -18,7 +18,7 @@ def test_book_proposal_then_confirm_through_the_normal_endpoint(client, db, alic
     h = auth_headers(client, alice.email)
     before = db.query(Booking).count()
     r = client.post("/api/ai/student/ask", headers=h, json={"question": f"book {lab.code} tomorrow 10-12"}).json()
-    assert r["instant"] and r["tools_used"] == ["instant:create_booking"]
+    assert r["instant"] and r["tools_used"] == ["instant:booking_and_access_workflow"] and "*" not in r["answer"]
     a = r["actions"][0]
     assert a["type"] == "create_booking" and a["lab_id"] == lab.id and lab.code in r["answer"]
     assert db.query(Booking).count() == before                       # proposing changed nothing

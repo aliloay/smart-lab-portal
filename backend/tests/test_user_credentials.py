@@ -28,8 +28,8 @@ def test_admin_sets_anyones_password(client, db, admin, staff):
 def test_staff_manage_students_only(client, db, staff, alice, admin):
     h = auth_headers(client, staff.email)
     assert client.put(f"/api/users/{alice.id}/password", headers=h,
-                      json={"new_password": "removed-pass-3"}).status_code == 200
-    assert _login(client, alice.email, "removed-pass-3") == 200
+                      json={"new_password": "Fresh-Student-81"}).status_code == 200
+    assert _login(client, alice.email, "Fresh-Student-81") == 200
     r = client.patch(f"/api/users/{alice.id}", headers=h, json={"full_name": "Alice Smith",
                                                                     "email": "alice.smith@test.edu"})
     assert r.status_code == 200 and r.json()["full_name"] == "Alice Smith"

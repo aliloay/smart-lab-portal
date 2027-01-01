@@ -92,6 +92,13 @@ async def lifespan(_: FastAPI):
         from app.services import appearance, bin_detector
         threading.Thread(target=lambda: (appearance.matcher(), bin_detector.available()), name="appearance-warm-up",
                          daemon=True).start()
+    # The assistant also compares questions by meaning, with a small model on the processor (2026-12-29). The wordings are
+    # prepared three minutes after the start, in small steps, because the start itself is the laptop's tightest moment.
+    if os.environ.get("ASSISTANT_WARMUP", "1") != "0":
+        from app.services.assistant import meaning
+        later = threading.Timer(180, meaning.prepare)
+        later.daemon = True
+        later.start()
     # Service health checks run in the background; requests read the cache (never wait on a probe).
     if os.environ.get("DEVICE_PROBES", "1") != "0":
         from app.services import health_monitor

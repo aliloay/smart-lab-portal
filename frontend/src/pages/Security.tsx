@@ -45,7 +45,7 @@ function mergeLab(cams: SecurityCamera[], label: (c: SecurityCamera) => string) 
   const order = [...live].sort((a, b) => ((b.people ?? 0) - (a.people ?? 0)) || ((b.activity?.length ?? 0) - (a.activity?.length ?? 0)))
   if (!order.length) return { items: [], count }
   type Line = ReturnType<typeof lines>[number]
-  // Same person = same name, or the same lab number (named people carry one too, so "theo park" on one camera and
+  // Same person = same name, or the same lab number (named people carry one too, so the name on one camera and
   // her number on the other link up; the line then shows the NAME).
   const same = (a: Line, b: Line) => (a.named && b.named && !!a.label && a.label === b.label) || (!!a.lab_no && a.lab_no === b.lab_no)
   const items: Line[] = lines(order[0])
@@ -76,7 +76,7 @@ function PersonName({ a }: { a: Seen }) {
   const k = nameState(a)
   return <span data-name-state={k} className={`inline-flex items-center rounded-md border px-2 py-0.5 mr-2 leading-tight ${NAME_STYLE[k]}`}
     title={k === 'confirmed' ? 'Confirmed name' : k === 'tentative' ? 'Possible match, not confirmed' : 'Not identified'}>{a.who}
-    {k === 'tentative' && <span className="ml-1.5 text-[10.5px] font-semibold uppercase tracking-wide">possible</span>}</span>
+    {k === 'tentative' && <span className="ml-1.5 text-[11.5px] font-semibold uppercase tracking-wide">possible</span>}</span>
 }
 /** The rest of the line, exactly as the camera sent it: only the name in front is taken off. */
 const restOf = (a: Seen) => a.text.startsWith(a.who) ? a.text.slice(a.who.length).replace(/^\s*[-,]?\s*/, '') : a.text
@@ -200,8 +200,7 @@ export default function Security() {
 
   return (
     <div>
-      <PageHeader eyebrow="Security" title="Security camera"
-        sub="A fixed camera in each lab corner: people seen and named from the door entries, and the fixed equipment watched." />
+      <PageHeader eyebrow="Security" title="Security camera" />
       {error && <ErrorBanner message={error} onDismiss={() => setError('')} />}
       {cams === null ? <Spinner label="Loading cameras" /> : !cams.length ? (
         <EmptyState icon={<Video size={20} />} title="No security camera yet"
@@ -309,7 +308,7 @@ function Wall({ cams, labs, onPick }: {
 function CamState({ c }: { c: SecurityCamera }) {
   const live = c.online === true && c.source_ok !== false
   return (
-    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/70 text-[10.5px] font-bold tracking-wider text-white">
+    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/70 text-[11.5px] font-bold tracking-wider text-white">
       <span className={`w-1.5 h-1.5 rounded-full ${live ? 'bg-bad animate-pulse' : 'bg-slate-500'}`} />
       {live ? 'LIVE' : c.online ? 'NO PICTURE' : 'OFFLINE'}</span>
   )
@@ -393,7 +392,7 @@ function Live({ cam, onChange, siblings = [], onSelect }: {
     {siblings.length > 1 && <div className="flex items-center gap-2 text-[12.5px]">
       <label className="flex items-center gap-1.5 text-slate-300"><input type="checkbox" checked={split} onChange={e => setSplit(e.target.checked)} />
         Show all {siblings.length} cameras of {cam.lab_code} side by side</label>
-      {split && <span className="text-slate-500">· click a picture to show its details on the right</span>}</div>}
+      </div>}
     {siblings.length > 1 && split && (
       <div className="grid md:grid-cols-2 gap-3">
         {siblings.map(c => {
@@ -476,9 +475,7 @@ function Live({ cam, onChange, siblings = [], onSelect }: {
               <li className="text-warn-soft">{cam.unknown} person{cam.unknown === 1 ? '' : 's'} not named (Unknown)</li>)}
             {!cam.named.length && !(cam.unknown ?? 0) && <li className="text-slate-500">Nobody in view</li>}
           </ul>
-          <p className="mt-2 text-[11px] text-slate-500">Names come from the door, or from the face of a registered person
-            (two clear matches). A face name stays <b>not entered</b> until the door records the entry; everyone else
-            stays Unknown rather than guessed.</p>
+          <p className="mt-2 text-[11px] text-slate-500">Names come from the door or a registered face.</p>
         </div>
         <div className="card p-4">
           <div className="label mb-2 flex items-center gap-1.5"><Eye size={13} /> Watched equipment</div>
@@ -606,19 +603,13 @@ function Boxes({ cam }: { cam: SecurityCamera }) {
           {shown && <div className="absolute border-2 border-warn bg-warn/10"
                          style={{ left: pct(shown.x), top: pct(shown.y), width: pct(shown.w), height: pct(shown.h) }} />}
         </div>
-        <p className="mt-2 text-[12px] text-slate-400">Drag on the picture to draw a box tightly around one fixed item
-          (a PC, a robot), or around the door so people walking in get the name of the person who just entered.
-          A box is learnt the first time nobody is in it. To change a saved box press Edit and draw it again.
-          Add as many as you need. Deleting a box keeps its past events.</p>
+        <p className="mt-2 text-[12px] text-slate-400">Drag on the picture to draw a box around one item or the door.</p>
       </div>
       <div className="space-y-3">
         {error && <ErrorBanner message={error} onDismiss={() => setError('')} />}
         <div className="card p-4 space-y-2">
           <div className="label">Find equipment automatically</div>
-          <p className="text-[12px] text-slate-400">The detector (YOLO) looks for every monitor and laptop in the picture
-            and proposes a numbered box for each - you choose which to keep. A saved box that is off its monitor
-            (e.g. after the camera turned) is offered as "Move PC-xx" - pick the right box for each monitor.
-            Robots and other machines it does not know: draw those by hand below.</p>
+          <p className="text-[12px] text-slate-400">Finds monitors and laptops. Draw robots by hand.</p>
           {!found ? (
             <button className="btn-primary btn-sm w-full" disabled={finding} onClick={findEquipment}>
               <ScanSearch size={14} /> {finding ? 'Looking…' : 'Find PCs automatically'}</button>
@@ -753,7 +744,7 @@ function Events({ cam, onChange }: { cam: SecurityCamera; onChange: () => void }
             </div>
           </div>
         </li>))}
-      <li className="text-[11.5px] text-slate-500">Snapshots of checked events are deleted after 30 days. A camera can be wrong: look at the snapshot before acting.</li>
+      <li className="text-[11.5px] text-slate-500">A camera can be wrong. Look at the snapshot before acting.</li>
     </ul>
   )
 }

@@ -1,5 +1,7 @@
 # AI context integration
 
+> Since 29 December 2026 the portal answers through the shared engine ([assistant-engine.md](../ai/assistant-engine.md)): it asks this service only for **passages** (`POST /evidence`), writes the answer itself and shows plain source names. The path below is the service's own question mode, still used on the command line (`agent.py`).
+
 ```mermaid
 sequenceDiagram
   participant S as Staff (portal)

@@ -82,7 +82,7 @@ export default function AdminDashboard() {
                   sys?.last_heartbeat_at ? 'info' : 'idle'],
               ].map(([k, v, t]) => (
                 <div key={k} className="well px-3.5 py-3">
-                  <div className="label !text-[10px]">{k}</div>
+                  <div className="label !text-[11px]">{k}</div>
                   <div className="mt-1 flex items-center gap-2 text-[13.5px] text-slate-100">
                     <Dot tone={t as 'ok'} live={t === 'ok'} />{v}
                   </div>
@@ -144,7 +144,7 @@ export default function AdminDashboard() {
       {/* ------------------------------------------ access + asset status */}
       <div className="grid xl:grid-cols-2 gap-6">
         <section className="flex min-w-0 flex-col">
-          <SectionTitle icon={<BarChart3 size={15} />} sub="Door outcomes over the last 7 days"
+          <SectionTitle icon={<BarChart3 size={15} />} sub="Last 7 days"
             action={<Link to="/admin/reports" className="text-xs link">Full reports</Link>}>
             Access statistics
           </SectionTitle>
@@ -157,7 +157,7 @@ export default function AdminDashboard() {
           </div>
         </section>
         <section className="flex min-w-0 flex-col">
-          <SectionTitle icon={<Boxes size={15} />} sub="Current equipment availability"
+          <SectionTitle icon={<Boxes size={15} />}
             action={<Link to="/admin/equipment" className="text-xs link">Equipment</Link>}>
             Asset status
           </SectionTitle>
@@ -258,7 +258,7 @@ function WeekBars({ days }: { days: Day[] }) {
               <div className="bg-ok/80" style={{ flexGrow: d.granted }} />
               <div className="bg-bad/80" style={{ flexGrow: d.denied }} />
             </div>
-            <span className="text-[10.5px] text-slate-400 tnum">
+            <span className="text-[11.5px] text-slate-400 tnum">
               {new Date(`${d.day}T00:00`).toLocaleDateString([], { day: 'numeric', month: 'short' })}
             </span>
           </div>

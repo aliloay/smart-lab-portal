@@ -8,11 +8,11 @@
 |---|---|---|
 | Hardware | Master, Environment, Consumables, Reusables nodes in printed enclosures | [docs/hardware/](docs/hardware/master-node.md) |
 | Vision | YOLO26s detection, tracking, identity evidence, access cross-check | [docs/computer-vision/](docs/computer-vision/vision-system.md) |
-| Backend and data | 329 API operations, 42 tables | [docs/software/](docs/software/backend.md) |
+| Backend and data | About 360 API operations, 44 tables | [docs/software/](docs/software/backend.md) |
 | Portal | React 18 portal for every role | [docs/PORTAL_GUIDE.md](docs/PORTAL_GUIDE.md) |
 | AI | Local assistants, knowledge agent, voice | [docs/ai/](docs/ai/assistant-overview.md) |
 | Knowledge | Obsidian vault generated from the repository | [docs/knowledge/](docs/knowledge/obsidian-overview.md) |
-| Automation | 23 n8n workflows | [docs/automation/](docs/automation/n8n-overview.md) |
+| Automation | 27 n8n workflow exports | [docs/automation/](docs/automation/n8n-overview.md) |
 | Digital twin | Read-only twins of the UR5e and the FANUC ER-4iA | [docs/digital-twin/](docs/digital-twin/overview.md) |
 | AR | Phone "Scan the lab" | [docs/augmented-reality/](docs/augmented-reality/overview.md) |
 | Network | Local-first, dependency table | [docs/deployment/](docs/deployment/local-network-and-offline.md) |

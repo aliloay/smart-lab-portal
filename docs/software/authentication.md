@@ -10,6 +10,6 @@
 
 Passwords: new hashes use **Argon2id**; older bcrypt hashes still verify and are upgraded on login (`core/security.py`). Sign-up is configurable: `SIGNUP_ENABLED`, `SIGNUP_EMAIL_DOMAINS`, `SIGNUP_REQUIRES_APPROVAL`.
 
-Seed accounts: the database seed creates demo accounts. New accounts take their start password from `.env` (`SEED_ADMIN_PASSWORD`, `SEED_STAFF_PASSWORD`, `SEED_STUDENT_PASSWORD`) or get a random one. Earlier public versions of the project contained three start passwords: **change every account that still uses one**. The tests and `backend/app/services/briefing.py` use placeholders in their place.
+Seed accounts: the database seed creates demo accounts. New accounts take their start password from `.env` (`SEED_ADMIN_PASSWORD`, `SEED_STAFF_PASSWORD`, `SEED_STUDENT_PASSWORD`) or get a random one. Earlier public versions of the project contained three start passwords: **change every account that still uses one**. The daily briefing warns about them when the old values are listed in the local `.env` (`PUBLISHED_DEFAULT_PASSWORDS`).
 
 Physical access credentials (time-bound QR codes, RFID cards, fingerprints, face enrolment) are separate from portal logins and managed on the enrolment pages; see [ACCESS_FLOW.md](../ACCESS_FLOW.md).

@@ -32,13 +32,13 @@ function AssistantNav({ onNavigate }: { onNavigate: () => void }) {
   if (!useChatAvailable()) return null
   return (
     <div>
-      <div className={`label !text-[10.5px] !text-slate-400 px-3.5 pb-1.5 pt-4 ${WIDE}`}>Assistant</div>
+      <div className={`label !text-[11.5px] !text-slate-400 px-3.5 pb-1.5 pt-4 ${WIDE}`}>Assistant</div>
       <button type="button" title="Ask the assistant" aria-label="Ask the assistant" onClick={() => { openChat(); onNavigate() }}
         className="lg:group-data-[compact=true]/side:justify-center group w-full flex items-center gap-3 pl-3.5 pr-2.5 py-2 rounded-xl text-[13.5px]
                    text-slate-300 hover:text-white hover:bg-white/[0.04] transition-colors">
         <span className="text-violet-300 group-hover:text-violet-200"><Sparkles size={17} /></span>
         <span className={`flex-1 text-left ${WIDE}`}>{isStaff(user) ? 'Ask the lab' : 'Ask Smart Lab'}</span>
-        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-violet-500/15 text-violet-200 ${WIDE}`}>AI</span>
+        <span className={`text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-violet-500/15 text-violet-200 ${WIDE}`}>AI</span>
       </button>
     </div>
   )
@@ -65,7 +65,7 @@ function UserMenu() {
         <span className="hidden xl:block text-left leading-tight">
           <span className="block text-[12.5px] text-white max-w-[140px] truncate">
             {user?.full_name}</span>
-          <span className="block text-[10.5px] text-slate-400">{roleLabel(user?.role)}</span>
+          <span className="block text-[11.5px] text-slate-400">{roleLabel(user?.role)}</span>
         </span>
         <ChevronDown size={14} className="text-slate-400" />
       </button>
@@ -163,9 +163,6 @@ export default function Layout({ children }: { children: ReactNode }) {
           room, and simply follows the menu on short screens - it never takes
           space from a navigation item. */}
       <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
-        <button type="button" onClick={openPalette} aria-label="Search (Ctrl K)" title="Search (Ctrl K)"
-          className="lg:group-data-[compact=true]/side:justify-center mx-3 mb-2 flex items-center gap-2 rounded-xl border border-ink-600 px-3 py-1.5 text-[12.5px] text-slate-400 hover:text-slate-200 hover:border-ink-500">
-          <Search size={14} /> <span className={WIDE}>Search</span> <kbd className={`ml-auto text-[10px] border border-ink-600 rounded px-1 ${WIDE}`}>Ctrl K</kbd></button>
         <nav className="px-3 pb-3" aria-label="Main">
           <SideNav badges={badges} onNavigate={() => setOpen(false)} />
           <AssistantNav onNavigate={() => setOpen(false)} />
@@ -176,7 +173,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
           {/* Phones have no desktop top bar, so the university mark sits here. */}
           <div className="lg:hidden px-5 pb-3">
-            <InstitutionLogo strong className="!h-8" textClass="!text-[10px] !tracking-[0.12em] !text-slate-200" />
+            <InstitutionLogo strong className="!h-8" textClass="!text-[11px] !tracking-[0.12em] !text-slate-200" />
           </div>
         </div>
       </div>
@@ -193,7 +190,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
               {roleLabel(user?.role)}
               {user?.auth_subject && (
-                <span className="mono !text-[10.5px] text-accent-300">· {user.auth_subject}</span>
+                <span className="mono !text-[11.5px] text-accent-300">· {user.auth_subject}</span>
               )}
             </div>
           </div>
@@ -219,6 +216,9 @@ export default function Layout({ children }: { children: ReactNode }) {
           <SmartLabMark size={28} />
           <Wordmark compact />
         </Link>
+        <button type="button" onClick={openPalette} aria-label="Search" className="p-2 text-slate-300 hover:text-white">
+          <Search size={18} />
+        </button>
         <SystemHealth />
         <NotificationBell />
       </header>
@@ -244,17 +244,26 @@ export default function Layout({ children }: { children: ReactNode }) {
         {/* Left: the university. Right: system and account actions. */}
         <div className="hidden lg:flex sticky top-0 z-30 items-center gap-2.5
                         h-16 px-8 bg-ink-900 border-b border-white/[0.07]">
-          <div className="mr-auto flex items-center min-w-0">
+          <div className="flex-1 flex items-center">
             <InstitutionLogo strong className="!h-10"
                              textClass="!text-[11px] !tracking-[0.14em] !text-slate-200 whitespace-nowrap" />
           </div>
-          <Link to="/issues/new" className="glass-control inline-flex items-center gap-2 px-3 text-[13px] font-medium">
+          {/* Centre: search (owner, 2026-12-17: moved here from the side menu). */}
+          <button type="button" onClick={openPalette} aria-label="Search (Ctrl K)" title="Search (Ctrl K)"
+                  className="glass-control inline-flex items-center gap-2 px-3 text-[13px] text-slate-400 hover:text-white
+                             flex-1 min-w-[5.5rem] max-w-md">
+            <Search size={15} className="shrink-0" /> <span className="truncate">Search</span>
+            <kbd className="ml-auto shrink-0 text-[11px] border border-ink-600 rounded px-1 hidden xl:inline">Ctrl K</kbd>
+          </button>
+          <div className="flex-1 flex items-center justify-end gap-2.5">
+          <Link to="/issues/new" className="glass-control inline-flex items-center gap-2 px-3 text-[13px] font-medium whitespace-nowrap">
             <Wrench size={15} /> Report an issue
           </Link>
           <span className="h-6 w-px bg-ink-600/70 mx-1" aria-hidden />
           <SystemHealth />
           <NotificationBell />
           <UserMenu />
+          </div>
         </div>
 
         <main className="flex-1">
@@ -297,7 +306,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       {/* phone quick action - hidden where it could cover the entry QR */}
       {showFab && (
         <Link to="/issues/new" aria-label="Report an issue"
-          className="lg:hidden fixed bottom-5 right-5 z-30 flex items-center gap-2 h-12 pl-4
+          className="lg:hidden fixed bottom-6 right-[5.25rem] sm:right-[6rem] z-30 flex items-center gap-2 h-12 pl-4
                      pr-5 rounded-full text-white text-sm font-medium shadow-lift
                      bg-gradient-to-b from-accent-500 to-accent-600">
           <Wrench size={17} /> Report

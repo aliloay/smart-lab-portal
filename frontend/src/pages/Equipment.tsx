@@ -50,8 +50,7 @@ function EquipmentRegister() {
   return (
     <div>
       <div className="flex items-center justify-between gap-3 mb-4">
-        <p className="text-[13px] text-slate-400">Every registered instrument, machine and device, with its status
-          and maintenance record.</p>
+        <span />
         <button className="btn-primary shrink-0" onClick={() => setAdding(true)}><Plus size={16} />Add equipment</button>
       </div>
       {error && <div className="mb-4"><ErrorBanner message={error} onDismiss={() => setError('')} /></div>}
@@ -217,7 +216,6 @@ export default function Equipment() {
   return (
     <div className="space-y-5">
       <PageHeader eyebrow="Robotics Lab" title="Equipment"
-        sub="The lab's five systems: environment, robots, PCs, consumables and reusables."
         actions={<button className="btn-primary" onClick={() => setAdding(true)}><Plus size={16} />Add equipment</button>} />
       {adding && <AddEquipment onClose={() => setAdding(false)}
         onSaved={t => { setAdding(false); setParams({ tab: t }, { replace: true }); setVersion(v => v + 1) }} />}

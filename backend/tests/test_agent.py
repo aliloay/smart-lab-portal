@@ -6,6 +6,10 @@ Tested: the questions it recognises (and that students never reach staff
 answers); next booking / free labs from the database; answers work with no
 AI configured and are audited; repeated alerts, refusals and offline drops
 become recommendations; equipment running time; the report endpoint.
+
+2026-12-29: the pages are answered by the one engine in services/assistant. The questions and the data below are the
+old ones; the expected texts are its everyday words, without device ids and without bold marks. What the rules of this
+module itself recognise (agent.detect, the report and the improvement plan) is checked as before.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -48,12 +52,12 @@ def test_student_next_booking_is_instant_without_any_ai(client, db, alice, lab, 
                     json={"question": "when is my next booking?"})
     assert r.status_code == 200
     out = r.json()
-    assert out["instant"] and "LAB_TEST" in out["answer"] and out["link"]["to"] == f"/bookings/{b.id}/qr"
+    assert out["instant"] and out["answer"].startswith("Your next booking is the Test Lab, tomorrow") and out["link"]["to"] == f"/bookings/{b.id}/qr"
     assert db.query(AuditLog).filter_by(action="AI_INSTANT").count() == 1
-    # Not an instant question and no AI: still the readable 503.
+    # Nothing in the records and no AI: an honest sentence, no error page.
     r = client.post("/api/ai/student/ask", headers=auth_headers(client, alice.email),
                     json={"question": "tell me a joke"})
-    assert r.status_code == 503
+    assert r.status_code == 200 and "couldn't find a reliable answer" in r.json()["answer"] and r.json()["route"] == "CANNOT_CONFIRM"
 
 
 def test_free_labs_leave_out_the_booked_one(db, alice, lab):
@@ -113,7 +117,8 @@ def test_staff_report_and_who_is_inside(client, db, staff, alice, lab, monkeypat
     db.commit()
     h = auth_headers(client, staff.email)
     out = client.post("/api/ai/ask", headers=h, json={"question": "who is inside the labs?"}).json()
-    assert out["instant"] and alice.full_name in out["answer"] and "student" in out["answer"]
+    assert out["instant"] and out["answer"].startswith(f"{alice.full_name} is recorded inside the Test Lab, since ")
+    assert "does not record when somebody leaves" in out["limitations"][0]
 
     out = client.post("/api/ai/ask", headers=h, json={"question": "weekly report"}).json()
     assert out["instant"] and out["link"]["to"] == "/report?period=weekly"
@@ -165,11 +170,10 @@ def test_status_questions_are_answered_from_the_records_not_the_model(client, db
     db.commit()
     h = auth_headers(client, staff.email)
     r = client.post("/api/ai/ask", headers=h, json={"question": "Which robots are online?"}).json()
-    assert r["instant"] and r["tools_used"] == ["instant:robots_status"]
-    assert "UR5E_X): **online**" in r["answer"] and "FANUC_SIM_X): **offline**" in r["answer"]
-    assert "SIMULATION" in r["answer"] and "DRY_RUN" in r["answer"]
+    assert r["instant"] and r["tools_used"] == ["instant:device_current_status"]
+    assert r["answer"].startswith("The UR5e is online.") and "FANUC" not in r["answer"]      # a simulation is not a robot of the lab
     r = client.post("/api/ai/ask", headers=h, json={"question": "any alerts right now?"}).json()
-    assert r["tools_used"] == ["instant:alerts_open"] and "1 open alert" in r["answer"] and "Camera offline" in r["answer"]
+    assert r["tools_used"] == ["instant:environment_alert_status"] and "One alert is open" in r["answer"] and "Camera offline" in r["answer"]
 
 
 def test_status_answers_match_the_device_pages_and_environment_and_stock_are_instant(client, db, staff, lab):
@@ -189,11 +193,12 @@ def test_status_answers_match_the_device_pages_and_environment_and_stock_are_ins
     h = auth_headers(client, staff.email)
     ask = lambda q: client.post("/api/ai/ask", headers=h, json={"question": q}).json()
     r = ask("Which robots are online?")
-    assert "UR5E_Y): **partly working**" in r["answer"] and "not connected" in r["answer"]
+    assert r["answer"].startswith("No robot is online.") and "The UR5e is not connected" in r["answer"]
     r = ask("What is the temperature in the lab?")
-    assert r["tools_used"] == ["instant:environment_now"] and "26.6" in r["answer"] and "Smoke / gas: **none**" in r["answer"]
+    assert r["tools_used"] == ["instant:environment_current_reading"] and r["answer"].startswith("It is 26.6 °C")
+    assert "smoke" not in r["answer"].lower()                                                 # only what was asked
     r = ask("How many resistors are in the bin?")
-    assert r["tools_used"] == ["instant:bins_stock"] and "**30** pieces" in r["answer"]
+    assert r["tools_used"] == ["instant:inventory_current_estimate"] and "About 30 resistors (10 kOhm)" in r["answer"]
 
 
 def test_lab_ready_questions_get_the_instant_free_labs_answer():
@@ -203,13 +208,21 @@ def test_lab_ready_questions_get_the_instant_free_labs_answer():
         assert agent.detect(q, staff=False) == "free_labs", q
 
 
-def test_live_state_questions_do_not_go_to_the_documents_lookup():
+def test_live_state_questions_do_not_go_to_the_documents_lookup(client, db, staff, lab, monkeypatch):
     # 2026-10-19: "...which one needs attention first and why" matched "why" and got an unrelated document quote.
-    from app.api.routes.ai import _LIVE_Q, _PROJECT_Q
-    live = "Compare the robotics lab and the PLC lab and tell me which one needs attention first and why"
-    assert _PROJECT_Q.search(live) and _LIVE_Q.search(live)
-    doc = "why do we use a relay for the door lock?"
-    assert _PROJECT_Q.search(doc) and not _LIVE_Q.search(doc)
+    from app.models import Lab
+    from app.services.assistant import evidence
+    _no_ai(monkeypatch)
+    monkeypatch.setattr(evidence, "passages", lambda *a, **k: (_ for _ in ()).throw(AssertionError("searched the documents")))
+    lab.name = "Robotics Lab"
+    db.add(Lab(code="LAB_P", name="PLC Lab"))
+    db.add(Alert(lab_id=lab.id, severity=AlertSeverity.WARNING, title="Door held open", detail=""))
+    db.commit()
+    ask = lambda q: client.post("/api/ai/ask", headers=auth_headers(client, staff.email), json={"question": q}).json()
+    r = ask("Compare the robotics lab and the PLC lab and tell me which one needs attention first and why")
+    assert r["route"] == "LIVE_ONLY" and "Robotics Lab" in r["answer"]
+    r = ask("why do we use a relay for the door lock?")
+    assert r["route"] == "PROJECT_ONLY" and "relay" in r["answer"].lower()
 
 
 def test_new_instant_categories_2026_10_27():
@@ -248,15 +261,15 @@ def test_new_instant_answers_come_from_the_records(client, db, staff, alice, lab
     h = auth_headers(client, staff.email)
     ask = lambda q: client.post("/api/ai/ask", headers=h, json={"question": q}).json()
     r = ask("who is where")
-    assert r["tools_used"] == ["instant:empty_labs"] and alice.full_name in r["answer"]
+    assert r["tools_used"] == ["instant:person_current_location"] and alice.full_name in r["answer"] and "Test Lab" in r["answer"]
     r = ask("what is running low?")
-    assert r["tools_used"] == ["instant:low_stock"] and "LEDs (BIN-LOW): 3 pieces" in r["answer"]
+    assert r["tools_used"] == ["instant:inventory_current_estimate"] and "LEDs" in r["answer"] and "3" in r["answer"]
     r = ask("show the recent activity")
-    assert r["tools_used"] == ["instant:recent_activity"] and "access granted" in r["answer"]
+    assert r["answer"].startswith("The latest event") and "Alice was let in" in r["answer"]
     r = ask("compare this week with last week")
-    assert r["tools_used"] == ["instant:compare"] and "Door entries: **1**" in r["answer"]
+    assert r["route"] == "LIVE_ONLY" and any("door entr" in x.lower() and "1" in x for x in [r["answer"], *r["details"]])
     r = ask("give me today's summary")
-    assert r["tools_used"] == ["instant:report_daily"] and "Door entries: **1**" in r["answer"]
+    assert r["route"] == "LIVE_ONLY" and any("door entry" in x.lower() and "1" in x for x in [r["answer"], *r["details"]])
 
 
 def test_how_to_improve_a_device_is_instant_from_its_records(client, db, staff, lab):
@@ -272,8 +285,9 @@ def test_how_to_improve_a_device_is_instant_from_its_records(client, db, staff, 
     assert agent.detect("what is wrong with PC-05", staff=True) == "device_advice"
     assert agent.detect("which robot was used most?", staff=True) == "equipment"
     r = client.post("/api/ai/ask", headers=auth_headers(client, staff.email), json={"question": "how to make ur5e better"}).json()
-    assert r["instant"] and r["tools_used"] == ["instant:device_advice"]
-    assert "UR5E_ADV" in r["answer"] and "Alerts (30 days): 3" in r["answer"] and "What its records suggest" in r["answer"]
+    assert r["instant"] and r["tools_used"] == ["instant:maintenance_current_issue"]
+    assert "\"Robot telemetry stale\" came 3 times in 30 days" in r["answer"] and "First step:" in r["answer"]
+    assert r["limitations"] == ["This comes only from the records of the portal."]
 
 
 def test_open_issues_phrasings_and_lab_info_are_instant(client, db, staff, alice, lab):
@@ -284,10 +298,10 @@ def test_open_issues_phrasings_and_lab_info_are_instant(client, db, staff, alice
     assert agent.detect(f"tell me about {lab.code}", staff=False) == "lab_info"
     r = client.post("/api/ai/ask", headers=auth_headers(client, staff.email),
                     json={"question": "Are any open maintenance issues critical?"}).json()
-    assert r["instant"] and ("0 critical" in r["answer"] or "No maintenance issue" in r["answer"])
+    assert r["instant"] and r["answer"] == "No repair or problem is reported as open."
     r = client.post("/api/ai/student/ask", headers=auth_headers(client, alice.email),
                     json={"question": f"tell me about {lab.code}"}).json()
-    assert r["tools_used"] == ["instant:lab_info"] and lab.code in r["answer"] and "Open alerts" not in r["answer"]
+    assert lab.name in r["answer"] and "alert" not in " ".join([r["answer"], *r["details"]]).lower()
 
 
 def test_free_pcs_question_is_answered_from_the_device_records():
@@ -313,18 +327,18 @@ def test_stock_and_door_questions_are_answered_from_records(client, db, staff, a
     h = auth_headers(client, staff.email)
     ask = lambda q: client.post("/api/ai/ask", headers=h, json={"question": q}).json()
     r = ask("is the door open?")
-    assert r["instant"] and r["tools_used"] == ["instant:door_status"] and "has not reported" in r["answer"]
+    assert r["instant"] and r["route"] == "CANNOT_CONFIRM" and "has not reported" in r["answer"]
     now = datetime.now(timezone.utc)
     m = Device(device_uid="MASTER_T", name="Door controller", device_type=DeviceType.MASTER_CONTROLLER, lab_id=lab.id,
                last_seen_at=now, is_online=True, door_closed=True)
     db.add(m)
     db.commit()
     r = ask("is the door open?")
-    assert "**CLOSED**" in r["answer"] and "MASTER_T" in r["answer"] and "not the lock" in r["answer"]
+    assert "door is closed" in r["answer"] and "MASTER_T" not in r["answer"] and r["limitations"] == ["This is the door itself, not its lock."]
     m.door_closed, m.last_seen_at = False, now - timedelta(hours=3)
     db.commit()
     r = ask("is the door open?")
-    assert "**OPEN**" not in r["answer"] and "too old" in r["answer"]
+    assert r["answer"].startswith("I can't confirm it: the door controller is offline.") and r["freshness"]["state"] == "stale" and r["answer"].endswith("said open.")
 
 
 def test_what_the_nodes_measure_is_answered_from_documented_capabilities(client, db, alice, staff, lab, monkeypatch):
@@ -339,6 +353,8 @@ def test_what_the_nodes_measure_is_answered_from_documented_capabilities(client,
     r = client.post("/api/ai/student/ask", headers=auth_headers(client, alice.email),
                     json={"question": "Did the bin measure the capacitance or count the capacitors?"}).json()
     a = r["answer"]
-    assert r["instant"] and r["tools_used"] == ["instant:node_capabilities"]
-    assert "grams" in a and "estimate" in a and "label" in a and "not ppm" in a
+    assert r["instant"] and r["tools_used"] == ["instant:inventory_count_method"]
+    assert "only measure weight" in a and "not resistance, capacitance, voltage" in a and "only the name" in a
+    r = client.post("/api/ai/student/ask", headers=auth_headers(client, alice.email), json={"question": "does the gas sensor measure ppm?"}).json()
+    assert r["instant"] and "ppm" in r["answer"] and ("not" in r["answer"] or r["answer"].startswith("No"))
     assert "measured the capacitance" not in a and "measures the capacitance" not in a

@@ -44,7 +44,7 @@ def test_recent_activity_answer_lists_a_denied_attempt_without_any_model(client,
                        created_at=datetime.now(timezone.utc) - timedelta(minutes=12)))
     db.commit()
     r = client.post("/api/ai/ask", headers=auth_headers(client, staff.email), json={"question": "show the recent activity"}).json()
-    assert r["tools_used"] == ["instant:recent_activity"]
+    assert r["instant"] and r["route"] == "LIVE_ONLY"
     assert "denied" in r["answer"].lower() or "refused" in r["answer"].lower(), r["answer"]
 
 
@@ -55,10 +55,10 @@ def test_instant_stock_answer_is_an_estimate_from_the_bins_calibration_not_a_mea
                         last_mass_g=0.5, last_measured_at=datetime.now(timezone.utc), reorder_qty=10))
     db.commit()
     r = client.post("/api/ai/ask", headers=auth_headers(client, staff.email), json={"question": "what is running low?"}).json()
-    assert r["tools_used"] == ["instant:low_stock"]
+    assert r["tools_used"] == ["instant:inventory_current_estimate"]
     text = r["answer"].lower()
-    assert "pieces" in text                                     # a count in pieces, from mass / unit mass
-    assert "measured the capacitance" not in text and "capacitance" not in text and "ppm" not in text
+    assert "100 nf capacitors" in text and "about 3 left" in text     # a count of pieces, from mass / unit mass, as an estimate
+    assert "capacitance" not in text and "measured" not in text and "ppm" not in text
 
 
 def test_aud15_guard_checks_every_clause_and_more_targets():

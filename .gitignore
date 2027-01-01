@@ -166,5 +166,8 @@ docs/reports/local-only-*/
 # face server: hashes of device keys it accepts (2026-11-21)
 firmware/face_server/allowed_key_hashes.txt
 
+# prepared vectors of the assistant's wordings (40 MB; the program makes them again when they are missing)
+backend/app/assistant_data/*.npz
+
 # Showcase videos stay out of git (people on camera; 15-80 MB each) - audit 23 Nov
 reports/**/*.mp4

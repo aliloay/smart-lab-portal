@@ -56,7 +56,6 @@ export default function Reservations() {
   return (
     <div>
       <PageHeader eyebrow="Operations" title={isAdmin(user) ? 'Bookings' : 'Reservations'}
-        sub="Every reservation across all laboratories, with its real entry record."
         actions={<Link to="/book" className="btn-primary"><UserPlus size={16} />Create booking for user</Link>} />
 
       {error && <div className="mb-4"><ErrorBanner message={error} onDismiss={() => setError('')} /></div>}
@@ -81,7 +80,7 @@ export default function Reservations() {
 
       {pending.length > 0 && (
         <section className="mb-6">
-          <SectionTitle icon={<Hourglass size={15} />} sub="Requests waiting for a decision">
+          <SectionTitle icon={<Hourglass size={15} />}>
             Pending approval ({pending.length})
           </SectionTitle>
           <div className="grid gap-3">

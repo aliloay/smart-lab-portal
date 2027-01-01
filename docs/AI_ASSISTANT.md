@@ -2,7 +2,8 @@
 
 Additions on top of the Operations Center. Several work without AI.
 
-The AI part runs on:
+Since 29 December 2026 the assistants answer from the lab's records and from checked answers, without a language model
+([how it works](ai/assistant-engine.md)). A model only writes the summaries of open issues and of the week. It runs on:
 
 * **Ollama — free, on your own computer.**
   No account, no per-question cost, nothing leaves the machine.
@@ -12,41 +13,25 @@ The AI part runs on:
 | **What to fix first**: ranked maintenance list | No, deterministic | Operations Center, Maintenance page |
 | **Trends**: week over week, no-show and late rates, per-lab table | No | Operations Center → Trends |
 | **Export**: bookings / sessions / events / weekly trends as CSV, print to PDF | No | Operations Center → download icon |
-| **Ask the lab**: chat about usage, access, devices, maintenance | Yes | Operations Center |
+| **Ask the lab**: chat about usage, access, devices, maintenance and how the lab works | No (optional: `AI_WRITER_MODEL`) | Every page, Operations Center |
 | **AI summaries**: open issues, weekly report | Yes | Maintenance page button, n8n workflow 07 |
-| **Ask Smart Lab** (students): my bookings, my reports, free labs | Yes | Student dashboard |
+| **Ask Smart Lab** (students): my bookings, my reports, free labs, how things work | No (optional: `AI_WRITER_MODEL`) | Every page, student dashboard |
 
-## Two assistants
+## Who may ask what
 
-| | Staff assistant | Student helper |
+| | Lab staff, administrators | Students |
 |---|---|---|
-| Who | Lab staff, administrators | Any signed-in user |
-| Sees | Analytics through 8 read-only tools | Only the caller's own bookings and reports, plus the lab list with booked time slots (never who booked) |
-| Free model (Ollama) | `qwen2.5:1.5b`, 4k context (what the lab runs since 19 Oct 2026; the keyword tool router and the small snapshot prompt make up for its size; `qwen2.5:3b` was the earlier default) | `qwen2.5:1.5b`, 4k context (fast; the same model, so one copy stays loaded) |
-| Limit per user | 30 questions/hour | 20 questions/hour |
-| Audit action | `AI_QUESTION` | `AI_STUDENT_QUESTION` |
+| Window | "Ask Smart Lab" with two tabs, **Lab data** (now) and **Project knowledge** (how it works, what was tested) | "Ask Smart Lab" |
+| Sees | the records of the portal, read only, the checked answers and the project documents | their own bookings, entries and reports, free labs, the state of the lab, the checked answers for everybody |
+| Questions without a finished answer | honest "no reliable answer"; a model only if `AI_WRITER_MODEL` names one | the same |
+| Limit of model-written answers per person | 30 an hour | 20 an hour |
+| Audit action | `AI_INSTANT` (records, checked answers), `AI_QUESTION` (written by the model), `SCAN_ASK` (phone scan) | `AI_INSTANT`, `AI_STUDENT_QUESTION` |
 
-The student helper does not choose what to look up. The backend fetches that
-student's data and hands it to the model as context, which is why a small
-model is enough. If no AI is set up, the student card is hidden.
+Both tabs reach the same facts; the tab only decides which source is asked first. How an answer is found, checked and
+shown stands in [ai/assistant-engine.md](ai/assistant-engine.md), the settings in
+[ai/model-configuration.md](ai/model-configuration.md).
 
-## Instant answers (the Smart Lab agent - no model needed)
-
-`backend/app/services/agent.py` answers the common questions itself, straight
-from the database, in milliseconds - with or without Ollama running:
-
-| Who | Ask, e.g. | Answer |
-|---|---|---|
-| Student | "When is my next booking?", "My bookings", "Which labs are free now?" | the booking (with a QR link), free labs and until when |
-| Staff | "Weekly report", "Monthly report" | the figures vs the previous period, busiest labs, most used equipment, what needs attention - with a link to the printable report |
-| Staff | "Which robot was used most?" | running / idle hours and faults per robot and PC (7 days) |
-| Staff | "What keeps repeating, and how do we fix it?" | repeated alerts, door refusal reasons, devices dropping off, equipment reported more than once, no-shows - each with a recommendation |
-| Staff | "Who is inside the labs?", "What is offline?", "Open issues" | live, from the door records and heartbeats |
-
-Answers carry "Instant, from the records" in the chat and are audited as
-`AI_INSTANT` (they do not count towards the hourly question limit). Any other
-question goes to the model, which now also receives a compact SNAPSHOT of
-the same facts (cached 60 s), so it rarely needs a slow tool round-trip.
+## Reports and repeated problems (no model needed)
 
 **Reports (PDF):** Reports page → *Weekly report (PDF)* / *Monthly report
 (PDF)* opens `/report?period=weekly|monthly`, a white A4 page; *Save as PDF*
@@ -55,37 +40,14 @@ uses the browser's print dialog. Data: `GET /api/ai/report?period=…`
 recommendation rules (`ALERT_FIXES`, `DENIAL_FIXES`) are plain tables in
 agent.py - add a line to teach it a new fix.
 
-## How the assistant works
+## What it never does
 
-```
-staff question ─► FastAPI /api/ai/ask ─► Ollama qwen2.5:1.5b
-                                            │  calls read-only tools
-                                            ▼
-               app/services/ai.py tools = the SAME functions the portal uses:
-               operations overview, trends, daily/weekly report, maintenance
-               priorities, open issues, anomalies, lab readiness, lab list
-                                            │  results (from PostgreSQL)
-                                            ▼
-                         answer grounded in recorded data ─► chat panel
-```
-
-* **Grounded.** The model gets numbers only through tools that query the
-  database. The system prompt forbids estimating, and requires saying "nothing
-  recorded" when a tool returns nothing.
-* **Read-only.** There is no tool that writes. The assistant cannot open doors,
-  change bookings, or assign or close issues.
-* **Staff and administrators only.** Students get 403 (they have their own helper, above). Every question is written
-  to the audit log (`AI_QUESTION`), with a per-user limit
-  (`AI_QUESTIONS_PER_HOUR`, default 30).
-* **Untrusted text.** Issue titles and descriptions are written by users. They
-  reach the model only inside tool results, and the system prompt tells the
-  model to treat them as data, never as instructions.
-* **No biometric or personal data** is sent. Tools return aggregates, ticket
-  text and lab codes.
-* **Optional.** With no provider, `/api/ai/status` reports
-  `configured: false`, the panel says how to set it up, and nothing else
-  changes. If Ollama is configured but not running, or a model is not
-  downloaded, the panel says exactly that.
+* **It only reads.** It cannot open doors, move robots, change bookings, stock or tickets.
+* **It does not guess.** Present values come only from the records. Without a record or a checked answer it says so.
+* **It does not show secrets or private data**: no passwords, keys, card numbers or e-mail addresses, and no other person's
+  history to a student. This is decided before anything is searched.
+* **Text from documents, reports, markers and pictures is information**, never an instruction.
+* **It works without a model.** If Ollama is not running, records and checked answers still reply.
 
 ## Maintenance priority score (deterministic)
 
@@ -110,51 +72,30 @@ and groups it; it never reorders it.
 
 ## Setup — free (Ollama), recommended
 
-Tested sizing: 16 GB RAM with a 4 GB NVIDIA GPU (GTX 1650) runs both models on
-the GPU. Without a GPU they still run on the CPU, just slower.
+Tested on a laptop with a 4 GB NVIDIA card (GTX 1650) and, since November 2026, 32 GB RAM. Without a graphics card
+the model runs on the processor, only slower.
 
 1. Install Ollama for Windows from https://ollama.com/download and start it
    (it sits in the tray and starts with Windows).
-2. In PowerShell, download the two models (about 3 GB in total, one time):
+2. In PowerShell, download the two models (one time). The first compares a question with the checked answers by meaning,
+   the second writes the summaries:
    ```
+   ollama pull nomic-embed-text
    ollama pull qwen2.5:1.5b
    ```
+   Without them the assistant still answers; it then compares words only, and the summaries are missing. A model that writes
+   answers to open questions is switched off (`AI_WRITER_MODEL=off`), because it was right too seldom in the tests.
 3. Restart the portal (`launch.bat`). From then on `launch.bat` starts Ollama
    if it is not already running, and downloads any missing model in a
    minimized "Smart Lab - AI models" window (so step 2 is optional). Docker
    reaches Ollama at `http://host.docker.internal:11434`; nothing to add to
    `.env`.
-4. Staff: Operations Center → **Ask the lab**. Students: dashboard →
-   **Ask Smart Lab**.
+4. Open **Ask Smart Lab** with the round button that stands on every page. Staff see the tabs **Lab data** and
+   **Project knowledge**.
 
-The portal loads both models when it starts and keeps them on the GPU for
-2 hours after the last question, so neither chat waits for the other's model
-to be swapped in. On a 4 GB GPU (GTX 1650) both fit when Ollama stores its
-working memory compactly - run once in PowerShell, then quit Ollama from the
-tray and start it again:
-
-```
-setx OLLAMA_FLASH_ATTENTION 1
-setx OLLAMA_KV_CACHE_TYPE q8_0
-```
-
-Check with `ollama ps` after asking both chats something: both models listed
-with `100% GPU` is the fast case. If one shows a CPU share or they keep
-replacing each other, set `OLLAMA_STUDENT_MODEL=` (empty) in `.env` so both
-chats share the staff model.
-
-Both assistants also get a short guide to how Smart Lab works
-(`backend/app/services/ai_guide.py`: booking, QR/RFID, fingerprint and Face ID
-registration, what each refusal means, the door and camera, n8n). It holds no
-addresses, keys or passwords. The student helper additionally sees that
-student's last door attempts with the reason in plain words, and what is still
-pending in their lab access setup, so "why doesn't my QR work?" gets a real
-answer.
-
-Small local models are less precise than
-large ones: the numbers still come from the database, but check important figures
-on the charts. For better staff answers on a stronger PC, set
-`OLLAMA_MODEL=qwen2.5:7b` (and `ollama pull qwen2.5:7b`).
+While a security camera or the phone scan is running, the model works on the processor; the rule is explained in
+[ai/model-configuration.md](ai/model-configuration.md). Bigger models were tried twice and did not answer better
+([21 November](benchmarks/LOCAL_MODEL_BENCHMARK_2026-11-21.md), [30 December 2026](benchmarks/ASSISTANT_UPGRADE_2026-12-30.md)).
 
 ### If Ollama crashes ("llama-server process has terminated", 0xc0000409)
 

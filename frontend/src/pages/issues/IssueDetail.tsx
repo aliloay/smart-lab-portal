@@ -137,7 +137,7 @@ export default function IssueDetail() {
 
           {/* ------------------------------------------------------ photos */}
           <section>
-            <SectionTitle icon={<Camera size={15} />} sub="Originals are kept for the investigation; tap to enlarge.">
+            <SectionTitle icon={<Camera size={15} />}>
               Photos <span className="text-slate-500 font-normal">({i.photos.length})</span>
             </SectionTitle>
             <div className="card p-5">
@@ -155,7 +155,7 @@ export default function IssueDetail() {
                                   aria-label={`Open photo ${idx + 1}`}>
                             <AuthImage path={photos[idx].thumbPath} alt={photos[idx].caption}
                                        className="w-full h-full transition-transform group-hover:scale-105" />
-                            <span className="absolute inset-x-0 bottom-0 px-1.5 py-1 bg-ink-950/80 text-[10px]
+                            <span className="absolute inset-x-0 bottom-0 px-1.5 py-1 bg-ink-950/80 text-[11px]
                                              text-slate-300 truncate text-left">{p.uploaded_by_name}</span>
                           </button>
                         ))}

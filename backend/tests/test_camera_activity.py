@@ -1,4 +1,5 @@
 """Live activity lines (2026-11-11): camera -> /security/state -> camera list and the assistant's instant answer."""
+import json
 from datetime import datetime, timezone
 
 from app.models import Device, DeviceType
@@ -29,7 +30,9 @@ def test_activity_travels_to_the_camera_list_and_the_instant_answer(client, db, 
     assert [a["text"] for a in cam["activity"]] == [LINES[0]["text"], LINES[1]["text"]]
     assert "extra" not in cam["activity"][1]                         # only the known fields are kept
     ans = client.post("/api/ai/ask", headers=h, json={"question": "what is everyone doing right now?"}).json()
-    assert ans["instant"] is True and "most likely at UR5e" in ans["answer"] and "Person 9" in ans["answer"]
+    # 2026-12-29: what the picture shows, without the names the camera guessed ("Ali ?")
+    assert ans["instant"] is True and ans["answer"] == "Camera T sees 2 people: one standing near the UR5e and one bending or crouching."
+    assert "Ali" not in json.dumps(ans) and "USER1" not in json.dumps(ans) and "do not confirm who somebody is" in ans["limitations"][0]
 
 
 def test_activity_is_bounded_and_students_cannot_read_the_cameras(client, db, lab, alice, device_headers):

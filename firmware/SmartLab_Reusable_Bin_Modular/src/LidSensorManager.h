@@ -12,6 +12,7 @@ class LidSensorManager {
   void begin();
   void update();                          // call every loop()
   LidState state() const { return _state; }
+  bool leftSeat() const;               // 0.10.7: the reed pin says "not closed" right now (no debounce)
   bool fitted() const { return _fitted; }
   // Returns true once per change (for logging / events).
   bool takeChange(LidState *now);

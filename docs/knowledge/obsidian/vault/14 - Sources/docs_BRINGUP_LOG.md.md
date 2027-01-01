@@ -2,7 +2,7 @@
 type: "source-mirror"
 source_kind: "documentation"
 source_path: "docs/BRINGUP_LOG.md"
-source_hash: "82ad4601b73f011c59f9d8feec427e1ec44650c91c3a33146be224d55af17c63"
+source_hash: "32046314b5c2f70a1c918dc8ac050ee31b70ac1af8657bc9ff9b7bf73f15ed76"
 generated: true
 updated: "2026-11-04T00:02:39+02:00"
 ---
@@ -18,7 +18,7 @@ Systems: none
 
 # Hardware bring-up and validation log
 
-The record behind thesis Chapter 4. Rules:
+The record behind the bench tests in Chapter 5 of the thesis. Rules:
 
 - Only values that were **measured**, with the instrument and conditions. An empty
   cell means "not measured yet" - never fill it from a datasheet or an estimate.

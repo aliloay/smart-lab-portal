@@ -55,6 +55,7 @@ def ok(got, expect):
 
 def main(path):
     cfg = kb.load_config()
+    agent.faq_vectors(cfg, [v for e in agent._faq_entries(cfg["repo"]) for v in e[2]])   # all at once, before the first question
     rows = json.load(open(path, encoding="utf-8"))
     res = {"total": len(rows), "pass": 0, "wrong_faq": 0, "missed_faq": 0, "missed_guard": 0, "fails": []}
     for row in rows:

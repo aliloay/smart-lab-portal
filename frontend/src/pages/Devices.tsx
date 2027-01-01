@@ -62,17 +62,13 @@ export default function Devices() {
   return (
     <div>
       <PageHeader eyebrow="Connected devices" title="System Devices"
-        sub="Each laboratory's access hardware, as last reported by the devices themselves."
         actions={isAdmin(user) ? <button className="btn-primary" onClick={() => setAdding(true)}>
           <Plus size={16} />Register device</button> : undefined} />
       {error && <div className="mb-4"><ErrorBanner message={error} /></div>}
       <Screens devices={devices ?? []} />
 
       <div className="mb-5"><Notice>
-        Liveness comes from heartbeats: a device silent for more than 90 seconds is offline, and
-        an outage raises an alert. A device that has never reported shows <b>no data</b> - it is
-        not assumed healthy or broken. {devices && <>Right now {online} of {devices.length} devices
-        are online and {reporting} have ever reported.</>}
+        {devices ? <>{online} of {devices.length} devices online, {devices.length - reporting} never reported</> : 'Loading…'}
       </Notice></div>
 
       {devices === null ? <Skeleton className="h-64" /> : byLab.length === 0 ? (
@@ -176,7 +172,7 @@ function Comp({ icon, label, state, labels, stale }: {
       <div className="mt-1">{stale && state !== null ? (
         <span className="inline-flex items-center gap-2 text-xs text-slate-400">
           <Dot tone="idle" />{state ? labels[0] : labels[1]}
-          <span className="text-[10.5px] text-slate-500">(last reported)</span></span>
+          <span className="text-[11.5px] text-slate-500">(last reported)</span></span>
       ) : <StateDot state={state} labels={labels} size="sm" unknown="Not reported" />}</div>
     </div>
   )
@@ -266,7 +262,7 @@ function Screens({ devices }: { devices: Device[] }) {
     <div className="card p-4 mb-4 grid gap-3 md:grid-cols-2">
       <div>
         <div className="text-[13.5px] font-semibold text-slate-100">Door tablet screen</div>
-        <div className="text-[11.5px] text-slate-400 mb-1.5">Served by the door controller (Master ESP32) - opens only on the Smart_Lab network.</div>
+        <div className="text-[11.5px] text-slate-400 mb-1.5">Opens only on the Smart_Lab network.</div>
         <div className={row}>
           {master ? <a className={a} href={`http://${master.ip_address}/`} target="_blank" rel="noopener noreferrer">http://{master.ip_address}/</a>
                   : <span className="text-slate-400">Not configured</span>}
@@ -274,7 +270,7 @@ function Screens({ devices }: { devices: Device[] }) {
       </div>
       <div>
         <div className="text-[13.5px] font-semibold text-slate-100">IoT Dashboard (wall screen)</div>
-        <div className="text-[11.5px] text-slate-400 mb-1.5">Open the full wall here or in a separate tab.</div>
+        
         <div className={row}>
           <Link className="btn-ghost !py-1 !px-2.5" to="/wall">Wall in this tab</Link>
           <a className="btn-ghost !py-1 !px-2.5" href="/wall" target="_blank" rel="noopener noreferrer">Wall in new tab</a>

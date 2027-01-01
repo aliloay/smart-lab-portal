@@ -42,7 +42,6 @@ export default function HealthCenter() {
   return (
     <>
       <PageHeader eyebrow="Intelligence" title="Health Center"
-        sub="What needs attention, the recorded evidence, and what to check first. Read only: nothing is restarted or switched from here."
         actions={<button className="btn-ghost btn-sm" onClick={load}><RefreshCw size={13} /> Refresh</button>} />
       {error && <div className="mb-4"><ErrorBanner title={h ? 'Update failed: the values below are from the last good check' : 'Could not read the health state'} message={error} /></div>}
       {!h && !error && <Spinner label="Reading service and device states" />}
@@ -144,7 +143,7 @@ function Coverage() {
   return (
     <div className="max-w-3xl">
       <div className="flex flex-wrap items-end gap-3 mb-3"><div className="w-40"><Select label="Window" value={days} onChange={setDays} options={[['1', '1 day'], ['7', '7 days'], ['30', '30 days'], ['90', '90 days']]} /></div>
-        <p className="text-[12px] text-slate-400 flex-1">Hours with at least one stored reading. This is data coverage, not uptime: a device that is switched off on purpose lowers it, and a door node sends events, not readings.</p></div>
+        <p className="text-[12px] text-slate-400 flex-1">Hours with at least one stored reading, not uptime.</p></div>
       {error && <ErrorBanner message={error} />}
       {!rows && !error && <Spinner label="Counting readings" />}
       {rows?.length === 0 && <EmptyState compact title="No readings in this window" detail="No device stored a measurement. Choose a longer window." />}

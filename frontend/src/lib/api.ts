@@ -6,6 +6,8 @@
  * for something that controls physical access to a room.
  */
 
+import { AnswerParts, foldLine, freshStream } from './answer'
+
 export type Role = 'STUDENT' | 'LAB_STAFF' | 'ADMIN'
 export type BookingStatus =
   | 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'REJECTED' | 'COMPLETED'
@@ -295,6 +297,8 @@ export interface InventoryBin {
   lab_id: number; lab_code: string | null; device_uid: string | null
   mass_g: number | null; measured_at: string | null
   qty_live?: number | null; settled?: boolean   // 2026-11-17: live count while the weight moves
+  odd_weight?: 'CONTAINER_OFF' | 'TOO_LIGHT' | null; live_mass_g?: number | null   // 2026-12-30: why there is no count
+  still?: number | null   // 2026-12-30: the count one tap brings back after a change nobody made
   quality: 'VALID' | 'STALE' | 'MISSING' | 'DEVICE_OFFLINE'
   calibrated: boolean; tare_g: number | null; unit_mass_g: number | null
   noise_g: number | null; calibrated_at: string | null; min_change_g: number
@@ -384,6 +388,7 @@ export interface ScanCard {
   open_alerts: number; open_issues_in_lab: number; link: string; ask: string
   /** Structured live data of the resolved asset (backend services/live_target.py) - never estimated from the image. */
   live?: LiveBlock | null
+  guide?: ScanGuide | null
 }
 export interface LiveJoint { index: number; name: string; deg: number; vel_deg_s: number | null }
 export interface LiveBin { code: string; item: string; mass_g: number | null; qty_est: number | null; qty_err: number | null
@@ -404,10 +409,15 @@ export type LiveBlock =
   | { type: 'door'; online: boolean; age_s: number | null; door: 'OPEN' | 'CLOSED' | null }
   | { type: 'pc'; online: boolean; age_s: number | null; agent_state: string | null; mode: string; os_user?: string | null }
   | { type: 'device'; online: boolean; age_s: number | null }
-export interface ScanAnswer {
-  answer: string; intent: string; deterministic: boolean; ms: number; model?: string
+export interface ScanAnswer extends Omit<AnswerParts, 'sources'> {
+  answer: string; deterministic: boolean; ms: number; model?: string; instant?: boolean
   target: { code?: string; name?: string; person?: string } | null
-  sources?: { label: string; quality: string; at: string | null }[]; live?: LiveBlock | null
+  /** title (the assistant) or label (the face match card) */
+  sources?: { title?: string; kind?: string; date?: string | null; label?: string }[]; live?: LiveBlock | null
+}
+/** What a thing is, does and how to use it: the device guide, never a live value. `place` only for a scanned marker. */
+export interface ScanGuide {
+  class: string | null; name: string; what: string; does: string | null; use: string | null; safety: string | null; place: string | null
 }
 export interface AppearanceHint { decision: 'PROBABLE' | 'AMBIGUOUS' | 'UNKNOWN'; note: string
   best: { code: string; class: string; inliers: number; box?: { x: number; y: number; w: number; h: number }; box_kind?: string; confidence?: number; label?: string | null; registered?: boolean } | null; candidates: { code: string; inliers: number }[]
@@ -418,24 +428,25 @@ export interface AppearanceHint { decision: 'PROBABLE' | 'AMBIGUOUS' | 'UNKNOWN'
  *  arrives as one piece. Throws ApiError like any other call. */
 export async function aiAskStream(student: boolean, question: string,
                                   history: { role: 'user' | 'assistant'; content: string }[],
-                                  onText: (soFar: string) => void, signal?: AbortSignal): Promise<AiAnswer> {
+                                  onText: (soFar: string) => void, signal?: AbortSignal,
+                                  source: 'lab' | 'project' = 'lab',
+                                  onWait?: (busy: string | null) => void): Promise<AiAnswer> {
   const token = getToken()
   const res = await fetch(`/api/ai/${student ? 'student/' : ''}ask/stream`, {
     method: 'POST', cache: 'no-store', signal,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify({ question, history }) })
+    body: JSON.stringify({ question, history: history.slice(-8), source }) })
   if (res.status === 401 && token) expired()
   if (!res.ok || !res.body) throw await parseError(res)
   const reader = res.body.getReader()
   const dec = new TextDecoder()
-  let buf = '', text = '', final: AiAnswer | null = null
+  let buf = '', st = freshStream<AiAnswer>()
   const take = (line: string) => {
-    if (!line.trim()) return
-    let e: { type?: string; text?: string; detail?: string } & Partial<AiAnswer>
-    try { e = JSON.parse(line) } catch { return }
-    if (e.type === 'token' && e.text) { text += e.text; onText(text) }
-    else if (e.type === 'error') throw new ApiError(503, e.detail || 'The assistant could not answer.')
-    else if (e.type === 'final') final = e as AiAnswer
+    const before = st.text
+    st = foldLine(st, line)
+    if (st.error) throw new ApiError(503, st.error)
+    if (st.text !== before) onText(st.text)
+    else if (st.writing && !st.text && !st.final) onWait?.(st.busy ?? null)
   }
   for (;;) {
     const { done, value } = await reader.read()
@@ -445,8 +456,8 @@ export async function aiAskStream(student: boolean, question: string,
     while ((nl = buf.indexOf('\n')) >= 0) { take(buf.slice(0, nl)); buf = buf.slice(nl + 1) }
   }
   take(buf)
-  if (!final) throw new ApiError(503, 'The answer stopped before it was complete - please ask again.')
-  return final
+  if (!st.final) throw new ApiError(503, 'The answer stopped before it was complete - please ask again.')
+  return st.final
 }
 
 /** Which enclosure a frame LOOKS like - a hint only; identity and live data still need the asset's QR marker. */
@@ -458,13 +469,13 @@ export async function scanAppearance(jpeg: Blob): Promise<AppearanceHint> {
   return r.json()
 }
 /** One target-aware question from the live camera: the server resolves the target from the marker / face ticket. */
-export async function scanAsk(question: string, target: { code?: string | null; ticket?: string | null },
+export async function scanAsk(question: string, target: { code?: string | null; ticket?: string | null; seen?: { class: string; confidence: number }[] },
                               history: { role: 'user' | 'assistant'; content: string }[], signal?: AbortSignal): Promise<ScanAnswer> {
   const token = getToken()
   const r = await fetch('/api/scan/ask', {
     method: 'POST', signal, cache: 'no-store',
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify({ question, code: target.code ?? null, ticket: target.ticket ?? null, history: history.slice(-6) }),
+    body: JSON.stringify({ question, code: target.code ?? null, ticket: target.ticket ?? null, seen: target.seen ?? [], history: history.slice(-6) }),
   })
   if (!r.ok) {
     const d = await r.json().catch(() => ({ detail: '' }))
@@ -477,6 +488,8 @@ export interface ScanRegistryItem { code: string; kind: string; key: string; nam
 export interface ScanPeople {
   w: number; h: number; ms: number; proxy_ms: number; engine: string; class: 'person'
   boxes: { x: number; y: number; w: number; h: number; score: number }[]
+  /** Extra wait before the next picture: the fixed cameras have priority on the graphics card. */
+  wait_ms?: number
   /** Lab equipment in the same pass (monitor / laptop / keyboard) - a generic class, never which device. */
   objects?: { x: number; y: number; w: number; h: number; score: number; label: string }[]
 }
@@ -488,7 +501,7 @@ export async function scanPeople(jpeg: Blob, signal: AbortSignal): Promise<ScanP
     headers: { 'Content-Type': 'image/jpeg', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   })
   if (r.status === 429) return null
-  if (!r.ok) throw new Error(r.status === 503 ? 'People boxes unavailable - no camera service is running (markers still work)'
+  if (!r.ok) throw new Error(r.status === 503 ? 'People boxes are off: the camera program is not running.'
                                               : `People detection failed (${r.status})`)
   return r.json()
 }
@@ -531,7 +544,7 @@ export async function scanIdentify(jpeg: Blob, signal: AbortSignal): Promise<Sca
     headers: { 'Content-Type': 'image/jpeg', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   })
   if (r.status === 429) return null
-  if (!r.ok) throw new Error(r.status === 503 ? 'Face naming unavailable - the face server is not running' : `Face check failed (${r.status})`)
+  if (!r.ok) throw new Error(r.status === 503 ? 'Names are off: the face program is not running.' : `Face check failed (${r.status})`)
   return r.json()
 }
 
@@ -1157,7 +1170,7 @@ export interface AiChartData {
   x_label?: string; y_label?: string
   series: { name: string; color: string; data: number[]; colors?: string[] }[]
 }
-export interface AiAnswer {
+export interface AiAnswer extends AnswerParts {
   answer: string; tools_used: string[]; model: string
   /** Answered by the agent straight from the records (no model). */
   instant?: boolean; link?: { label: string; to: string }; charts?: AiChartData[]
@@ -1690,6 +1703,7 @@ export const api = {
   broadcastStop: () => post<BroadcastState>('/equipment/broadcast/stop'),
   broadcastStatus: () => request<BroadcastState>('/equipment/broadcast/status', { cache: 'no-store' }),
   scanRegistry: () => request<{ prefix: string; assets: ScanRegistryItem[] }>('/scan/registry'),
+  scanGuides: () => request<{ guides: ScanGuide[] }>('/scan/guides'),
   scanAsset: (code: string) => request<ScanCard>(`/scan/asset?code=${encodeURIComponent(code)}`, { cache: 'no-store' }),
   reportCatalogue: () => request<{ kind: string; title: string; description: string; source: string }[]>('/reports-center'),
   reportCenter: (kind: string, start: string, end: string) => request<{
@@ -1762,8 +1776,11 @@ export const api = {
   setItemMass: (assetId: number, unit_mass_g: number | null) =>
     request<{ asset_id: number; unit_mass_g: number | null }>(
       `/reusable/assets/${assetId}/mass`, { method: 'PUT', body: JSON.stringify({ unit_mass_g }) }),
+  binLidAlarms: () => request<{ kind: string; lab_id: number; lab_code: string; title: string; detail: string; at: string;
+    alert_id: number }[]>('/reusable/lid-alarms', { cache: 'no-store' }),
   binReconcile: (labId: number) => request<{ weight_g: number | null; expected_g: number; missing_g: number | null;
-    extra_g: number | null; unknown_mass: string[]; online: boolean;
+    extra_g: number | null; zero_off_g: number | null; unknown_mass: string[]; online: boolean;
+    last_change?: { grams: number | null; text: string; at: string } | null; scale_ok?: boolean;
     out_by_weight: { asset_id: number; asset_tag: string; name: string; mass_g: number | null }[];
     candidates: { asset_id: number; asset_tag: string; name: string; mass_g: number }[] }>(`/reusable/reconcile?lab_id=${labId}`,
     { cache: 'no-store' }),            // AUD-20: live numbers, never the 1 s shared read

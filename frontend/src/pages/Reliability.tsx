@@ -30,8 +30,7 @@ export default function Reliability() {
   const setTab = (t: TabKey) => setParams({ tab: t }, { replace: true })
   return (
     <div>
-      <PageHeader eyebrow="Insight" title="Reliability"
-        sub="What needs attention, how the parts depend on each other, configuration and performance drift, alert quality, backups. From the portal's own checks and records - physical states still need a person on site." />
+      <PageHeader eyebrow="Insight" title="Reliability" />
       <Tabs id="rel" value={tab} onChange={setTab} tabs={[
         { key: 'briefing', label: 'Briefing', icon: <ListChecks size={14} /> },
         { key: 'health', label: 'Lab health', icon: <HeartPulse size={14} /> },
@@ -122,7 +121,7 @@ function Graph() {
                 className={`text-left rounded-lg border px-2.5 py-1.5 text-[12px] ${sel === n.key ? 'border-accent-400 bg-accent-500/10' : 'border-ink-600 hover:border-ink-500'}`}>
                 <div className="flex items-center gap-1.5"><Chip tone={STATE_TONE[n.state] ?? 'idle'} dot>{n.state.toLowerCase()}</Chip>
                   <span className="text-slate-100">{n.name}</span></div>
-                <div className="text-[10.5px] text-slate-500">{n.evidence}{n.needs.length ? ` · needs ${n.needs.length}` : ''}{n.needed_by.length ? ` · needed by ${n.needed_by.length}` : ''}</div>
+                <div className="text-[11.5px] text-slate-500">{n.evidence}{n.needs.length ? ` · needs ${n.needs.length}` : ''}{n.needed_by.length ? ` · needed by ${n.needed_by.length}` : ''}</div>
               </button>))}</div></div>))}
       </div>
       <aside className="card p-3 space-y-2 h-fit lg:sticky lg:top-4">
@@ -177,7 +176,7 @@ function Drift() {
             {f.accepted && <Chip tone="violet">accepted</Chip>}
             {user?.role === 'ADMIN' && !f.accepted && <button className="btn-ghost btn-sm ml-auto" onClick={() => accept(f.id)}>Accept deviation…</button>}</div>
           <div className="text-slate-300">expected <b>{String(f.expected)}</b> · actual <b>{String(f.actual)}</b> · {f.impact}</div>
-          <div className="text-slate-400">Remediation (preview, nothing is changed automatically): {f.remediation}</div>
+          <div className="text-slate-400">Suggested fix: {f.remediation}</div>
           {f.accepted && <div className="text-violet-300">Accepted by {f.accepted.owner}: {f.accepted.reason}{f.accepted.expires_at ? ` (until ${new Date(f.accepted.expires_at).toLocaleDateString()})` : ''}</div>}
         </div>))}</div>
       {d.history.length > 0 && <div className="text-[12px] text-slate-400"><div className="label mb-1">Changes in the findings</div>
@@ -284,7 +283,7 @@ function Backups() {
         <div className="card p-3 text-[12.5px] space-y-1"><div className="label">Last backup</div>
           <Chip tone={bk.state === 'OK' ? 'ok' : 'warn'}>{String(bk.state ?? '?').toLowerCase()}</Chip>
           <div className="text-slate-300">{String(bk.file ?? '-')} · {String(bk.size_kb ?? '-')} KB · every {String(bk.every_hours ?? '?')} h · last success {bk.last_success ? new Date(String(bk.last_success)).toLocaleString() : '-'}</div>
-          <div className="text-slate-500">Each dump is checked with pg_restore --list before it counts as a success.</div></div>
+          </div>
         <div className="card p-3 text-[12.5px] space-y-1"><div className="label">Last verified restore (isolated database)</div>
           {!rd ? <p className="text-slate-400">No drill recorded yet. {b.how}</p> : <>
             <Chip tone={rd.ok ? 'ok' : 'bad'}>{rd.ok ? 'restore verified' : 'drill failed'}</Chip>
@@ -307,7 +306,7 @@ function Policy() {
   const tone = (r: string): 'ok' | 'warn' | 'bad' | 'idle' => r.startsWith('ALLOWED') ? 'ok' : r === 'REQUIRES APPROVAL' ? 'warn' : r === 'PROHIBITED' ? 'bad' : 'idle'
   return (
     <div className="space-y-2">
-      <p className="text-[12.5px] text-slate-400 flex items-center gap-1.5"><BookOpen size={14} /> Every automated or requested action is checked against this table. Robot motion, door logic, firmware, safety settings and production data are never automatic. The software STOP is not a safety-rated emergency stop.</p>
+      <p className="text-[12.5px] text-slate-400 flex items-center gap-1.5"><BookOpen size={14} /> The software STOP is not a safety-rated emergency stop.</p>
       <div className="card overflow-x-auto"><table className="w-full text-[12px]"><thead className="text-slate-400"><tr>
         <th className="text-left p-2">Action</th><th className="p-2">Automatically</th><th className="p-2">When a person asks</th><th className="p-2">Role</th><th className="text-left p-2">Why</th></tr></thead>
         <tbody>{p.rules.map(r => <tr key={r.action} className="border-t border-ink-700"><td className="p-2 mono">{r.action}</td>

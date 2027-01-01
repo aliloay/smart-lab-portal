@@ -7,7 +7,7 @@ placeholder until measured. Firmware was not changed or flashed.
 Label meaning: **measured** = a sensor reads it; **computed (firmware)** = the ESP32 derives it; **derived (backend)** = the
 portal derives it from what the node sent.
 
-## 1. Environment node `ENV_LAB01` (firmware `firmware/SmartLab_Environment_Node/`, ENVIRONMENT_NODE 0.1.0)
+## 1. Environment node `ENV_LAB01` (firmware `firmware/SmartLab_Environment_Node/`, env-0.1.1)
 
 No LCD and no display: the only outputs are the serial console (115200 baud) and the portal.
 
@@ -25,9 +25,9 @@ not fitted). Backend publishes `env_update` (and `hazard` for smoke/flame alarms
 (`backend/app/api/routes/access.py:352`, `backend/app/ws/manager.py`). Stale/offline: heartbeat age
 (`DEVICE_STALE_SECONDS`). Disclaimer in the firmware README: indicators, not a certified fire or gas detector.
 
-## 2. Consumables bin `BIN_NODE_1` (firmware `firmware/SmartLab_Consumable_Bin/SmartLab_Consumable_Bin.ino`, bin-0.3, bin code `BIN-R10K`, lab `LAB_01`)
+## 2. Consumables bin `BIN_NODE_1` (firmware `firmware/SmartLab_Consumable_Bin/SmartLab_Consumable_Bin.ino`, bin-0.9.1 on the board, bin code `BIN-R10K`, lab `LAB_01`)
 
-The node measures **one thing: mass in grams** (HX711, DT GPIO 25 / SCK GPIO 26). It does **not** measure resistance,
+The node measures **one thing: mass in grams** (HX711, DT GPIO 32 / SCK GPIO 33). It does **not** measure resistance,
 capacitance or LED parameters. "resistors, capacitors, LEDs" are parts the bin holds; a count is a *derived estimate*.
 
 | Quantity | How | Unit | Portal field | LCD (16x2, I2C GPIO 21/22) | Source |
@@ -49,6 +49,8 @@ after the last post.
 
 ## 3. Reusables bin `REUSE_BIN_1`
 
+> Update of 30 December 2026: the board runs `reuse-mod-0.13.4`. The text below describes the state of 30 October.
+
 **Which firmware is on the board?** The portal's last heartbeat from this node (30 Oct) reported `firmware_version = reuse-mod-0.1`, i.e. the **Modular**
 firmware (`firmware/SmartLab_Reusable_Bin_Modular/`, `config.h`: `DEVICE_ID = "REUSE_BIN_1"`, `LAB_ID = "LAB_01"`). The older single-file firmware
 (`firmware/SmartLab_Reusable_Bin/`, reuse-0.3, kept for reference) uses different pins and still has `LAB_ID = "BENCH"`. Both say "not yet run on hardware" in their
@@ -65,7 +67,7 @@ Modular firmware is the one on the board**; only the legacy file would need `LAB
 | Load cell HX711 | DT GPIO 32, SCK GPIO 33; capacity 1000 g | stable = spread <= 2.0 g for 1 s (VERIFY); a weight change counts from 10 g (VERIFY); boot zero only if < 10 g at power-on |
 | LCD 16x2 I2C backpack | SDA 21 / SCL 22 (address scanned at start) | idle text `SMART BIN` / `Ready` |
 | NFC PN532 | its own I2C bus SDA 18 / SCL 19 | the tag UID is sent to the portal, never displayed |
-| Servo | GPIO 25 (signal only, 5 V external) | presses the bin's own button; no feedback of its own |
+| Servo | GPIO 25 (signal only, 5 V external) | pulls the lid open with a cord (since 29 Dec 2026; before that it pushed); no feedback of its own |
 | Lid reed | GPIO 27 to GND, pull-up | the only physical lid feedback |
 
 | Flow | Calls | LCD text |

@@ -8,7 +8,16 @@
 
 static String num(float g) { return isnan(g) ? String("null") : String(g, 1); }
 
-String BackendClient::request(const char *method, const String &path, const String &body, int *code) {
+String BackendClient::request(const char *method, const String &path, const String &body, int *code, uint8_t tries) {
+  String reply;
+  for (uint8_t i = 0; i < tries; i++) {
+    reply = requestOnce(method, path, body, code);
+    if (*code != HTTPC_ERROR_CONNECTION_REFUSED) break;
+  }
+  return reply;
+}
+
+String BackendClient::requestOnce(const char *method, const String &path, const String &body, int *code) {
   *code = -1;
   if (WiFi.status() != WL_CONNECTED) { _lastOk = false; _lastCode = -1; return ""; }
   WiFiClient client;
@@ -29,6 +38,8 @@ String BackendClient::request(const char *method, const String &path, const Stri
   h.end();
   _lastCode = *code;
   _lastOk = *code == 200;
+  _failsInRow = *code < 0 ? min(_failsInRow + 1, 200) : 0;
+  _history = (_history << 1) | (*code < 0 ? 1 : 0);
   if (*code != 200) LOG("BACKEND", "%s %s -> %d (%lu ms)%s", method, path.c_str(), *code,
                         (unsigned long)(millis() - t0), *code == 401 ? " - device key refused" : "");
   return *code == 200 ? reply : String();
@@ -66,7 +77,7 @@ ScanReply BackendClient::scan(const String &uid, float massDeltaG, const String 
   String body = String("{\"device_uid\":\"") + DEVICE_ID + "\",\"nfc_uid\":\"" + uid + "\"" +
                 (isnan(massDeltaG) ? String("") : ",\"mass_delta_g\":" + num(massDeltaG)) +
                 (extraJson.length() ? "," + extraJson : String("")) + "}";
-  String reply = request("POST", PATH_NFC_SCAN, body, &r.httpCode);
+  String reply = request("POST", PATH_NFC_SCAN, body, &r.httpCode, 2);
   JsonDocument d;
   if (r.httpCode != 200 || deserializeJson(d, reply)) return r;
   r.ok = true;
@@ -88,8 +99,8 @@ CompleteReply BackendClient::returnDone(const String &uid, bool opened, bool clo
                 "\",\"lid_opened\":" + (opened ? "true" : "false") +
                 ",\"lid_closed\":" + (closed ? "true" : "false") +
                 ",\"mass_before_g\":" + num(beforeG) + ",\"mass_after_g\":" + num(afterG) +
-                (extraJson.length() ? "," + extraJson : String("")) + "}";
-  String reply = request("POST", PATH_RETURN_DONE, body, &r.httpCode);
+                ",\"cycle_id\":\"" + _cycle + "\"" + (extraJson.length() ? "," + extraJson : String("")) + "}";
+  String reply = request("POST", PATH_RETURN_DONE, body, &r.httpCode, 2);
   JsonDocument d;
   if (r.httpCode != 200 || deserializeJson(d, reply)) return r;
   r.ok = true;
@@ -139,8 +150,9 @@ CompleteReply BackendClient::checkoutDone(long commandId, bool opened, bool clos
   String body = String("{\"device_uid\":\"") + DEVICE_ID + "\",\"command_id\":" + String(commandId) +
                 ",\"lid_opened\":" + (opened ? "true" : "false") +
                 ",\"lid_closed\":" + (closed ? "true" : "false") +
-                ",\"mass_before_g\":" + num(beforeG) + ",\"mass_after_g\":" + num(afterG) + "}";
-  String reply = request("POST", PATH_CHECKOUT_DONE, body, &r.httpCode);
+                ",\"mass_before_g\":" + num(beforeG) + ",\"mass_after_g\":" + num(afterG) +
+                ",\"cycle_id\":\"" + _cycle + "\"}";
+  String reply = request("POST", PATH_CHECKOUT_DONE, body, &r.httpCode, 2);
   JsonDocument d;
   if (r.httpCode != 200 || deserializeJson(d, reply)) return r;
   r.ok = true;
@@ -153,10 +165,31 @@ CompleteReply BackendClient::checkoutDone(long commandId, bool opened, bool clos
   return r;
 }
 
-void BackendClient::weightChange(float deltaG, float massG) {
+static ScanReply shown(int code, const String &reply) {
+  ScanReply r;
+  r.httpCode = code;
+  JsonDocument d;
+  if (code != 200 || deserializeJson(d, reply)) return r;
+  r.ok = true;
+  r.lcd1 = d["lcd1"] | "";
+  r.lcd2 = d["lcd2"] | "";
+  return r;
+}
+
+ScanReply BackendClient::weightChange(float deltaG, float massG, bool inRequest) {
   int code;
   String body = String("{\"device_uid\":\"") + DEVICE_ID + "\",\"delta_g\":" + num(deltaG) +
-                ",\"mass_g\":" + num(massG) + "}";
-  request("POST", PATH_WEIGHT_CHANGE, body, &code);
-  LOG("BACKEND", "unexplained weight change %+.1f g reported (HTTP %d)", deltaG, code);
+                ",\"mass_g\":" + num(massG) + ",\"in_request\":" + (inRequest ? "true" : "false") + "}";
+  String reply = request("POST", PATH_WEIGHT_CHANGE, body, &code, 2);
+  LOG("BACKEND", "weight change %+.1f g reported (HTTP %d)", deltaG, code);
+  return shown(code, reply);
+}
+
+ScanReply BackendClient::lidByHand(bool open, float beforeG, float nowG) {
+  int code;
+  String body = String("{\"device_uid\":\"") + DEVICE_ID + "\",\"open\":" + (open ? "true" : "false") +
+                ",\"mass_before_g\":" + num(beforeG) + ",\"mass_g\":" + num(nowG) + "}";
+  String reply = request("POST", PATH_LID, body, &code, 2);
+  LOG("BACKEND", "lid %s by hand reported (HTTP %d)", open ? "opened" : "closed", code);
+  return shown(code, reply);
 }

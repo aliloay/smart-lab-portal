@@ -18,6 +18,6 @@ Please report security problems privately to the repository owner (GitHub: @alil
 
 ## Known exposure
 
-Earlier public versions of the project contained three start passwords. They are not in this repository, neither in the files nor in the history, but they count as disclosed: change every live account that still uses one. New accounts take their start password from `.env` (`SEED_ADMIN_PASSWORD`, `SEED_STAFF_PASSWORD`, `SEED_STUDENT_PASSWORD`) or get a random one. The tests and `backend/app/services/briefing.py` use placeholders in their place.
+Earlier public versions of the project contained three start passwords. They are not in this repository, neither in the files nor in the history, but they count as disclosed: change every live account that still uses one. New accounts take their start password from `.env` (`SEED_ADMIN_PASSWORD`, `SEED_STAFF_PASSWORD`, `SEED_STUDENT_PASSWORD`) or get a random one. The daily briefing warns about them when the old values are listed in the local `.env` (`PUBLISHED_DEFAULT_PASSWORDS`).
 
 Details: [docs/SECURITY.md](docs/SECURITY.md), [docs/release/REPOSITORY_PRE_UPDATE_AUDIT.md](docs/release/REPOSITORY_PRE_UPDATE_AUDIT.md).

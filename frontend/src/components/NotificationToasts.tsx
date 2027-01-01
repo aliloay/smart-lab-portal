@@ -12,7 +12,7 @@ import { Notification } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useLiveMessages } from '../lib/live'
 
-const OWN_SCREEN = new Set(['ENVIRONMENT_HAZARD', 'ENVIRONMENT_ADVISORY', 'EMERGENCY'])
+const OWN_SCREEN = new Set(['ENVIRONMENT_HAZARD', 'ENVIRONMENT_ADVISORY', 'EMERGENCY', 'BIN_OPENED'])
 const SHOW_MS = 12000
 
 function chime() {

@@ -51,7 +51,6 @@ export default function Reports() {
   return (
     <div>
       <PageHeader eyebrow="Analytics" title="Reports"
-        sub="Laboratory usage, access outcomes and traceability - aggregated from recorded rows only."
         actions={<><a href="/report?period=weekly" target="_blank" rel="noreferrer" className="btn-ghost btn-sm">
             <FileText size={14} /> Weekly report (PDF)</a>
           <a href="/report?period=monthly" target="_blank" rel="noreferrer" className="btn-ghost btn-sm">
@@ -112,7 +111,7 @@ export default function Reports() {
                   </LineChart>
                 </ResponsiveContainer>
               </ChartCard>
-              <ChartCard title="Busiest hours" sub="Booking start times vs actual door entries (local time)"
+              <ChartCard title="Busiest hours" sub="Local time"
                          empty={!r.booking_hours_utc.length && !r.entry_hours_utc.length}>
                 <ResponsiveContainer>
                   <BarChart data={bookingHours.map((b, i) => ({ ...b, entries: entryHours[i].count }))}>
@@ -126,7 +125,7 @@ export default function Reports() {
                   </BarChart>
                 </ResponsiveContainer>
               </ChartCard>
-              <ChartCard title="Actual entry vs booked start" sub="How punctual people are - from real first entries"
+              <ChartCard title="Actual entry vs booked start" sub="First entries"
                          empty={!delays.length}>
                 <ResponsiveContainer>
                   <BarChart data={delays} layout="vertical" margin={{ left: 30 }}>

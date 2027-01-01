@@ -15,13 +15,13 @@
 void SerialCommands::printHelp() {
   Serial.println(F(
     "\nCommands (115200 baud, line ending: Newline):\n"
-    "  help | status | i2c | selftest | fault | fault clear | reboot\n"
+    "  help | status | i2c | selftest | fault | fault clear | reboot | wifi renew | wifi tx <8..80>\n"
     "  LOAD CELL : tare | cal <grams> | show | watch on|off | calclear\n"
     "              hxprobe | hxreset | rawlog [n] | gain 64|128\n"
     "  LCD       : lcd <text>\n"
     "  NFC       : nfc\n"
     "  SERVO     : servo angle <n> | servo center | servo stop | servo status\n"
-    "              servo set idle <n> | servo set open <n>   (saved)\n"
+    "              servo set idle <n> | servo set open <n> | servo set time <ms> | servo set closetime <ms> | servo set relax <deg>   (saved)\n"
     "              servo open | servo close   (use the saved angles)\n"
     "              servo clear   (unlock after a lid fault)\n"
     "  REED      : reed\n"
@@ -56,6 +56,8 @@ void SerialCommands::run(String line) {
     if (_tx) _tx->printStatus();
     return;
   }
+  if (l.startsWith("wifi tx ")) { int q = l.substring(8).toInt(); if (q >= 8 && q <= 80) _p.wifi.setTx((int8_t)q); return; }
+  if (l == "wifi renew") { _p.wifi.renew("asked over USB"); return; }
   if (l == "i2c") { i2cScan(true); return; }
   if (l == "selftest") { runVerificationSelfTest(); return; }
   if (l == "fault") { LOG("SYSTEM", "Faults: %s", _p.faults.describe().c_str()); return; }
@@ -84,6 +86,7 @@ void SerialCommands::run(String line) {
       while (millis() - t0 < 700) { low += digitalRead(pin) == LOW; n++; delayMicroseconds(200); }
       return (float)low * 100.0f / n;
     };
+    _p.scale.pauseReader(true);
     // A: as wired in config - SCK driven LOW, watch DT.
     pinMode(PIN_HX711_SCK, OUTPUT); digitalWrite(PIN_HX711_SCK, LOW);
     pinMode(PIN_HX711_DT, INPUT_PULLUP);
@@ -115,6 +118,8 @@ void SerialCommands::run(String line) {
       delay(2);
     }
     // back to normal
+    pinMode(PIN_HX711_DT, INPUT_PULLUP);
+    _p.scale.pauseReader(false);
     LOG("LOADCELL", "hxprobe D (SCK pulsed 20x): DT followed SCK %lu/20, stayed LOW %lu/20",
         (unsigned long)follow, (unsigned long)stuckLow);
     if (follow >= 18) LOG("LOADCELL", "-> DT copies SCK: DT and SCK are SHORTED together (solder bridge between those pins)");
@@ -158,6 +163,9 @@ void SerialCommands::run(String line) {
     if (a == "close" || a == "release") { _p.servo.release(); return; }
     if (a.startsWith("angle ")) { _p.servo.manualAngle(a.substring(6).toInt()); return; }
     if (a.startsWith("set idle ")) { _p.servo.setIdleAngle(a.substring(9).toInt()); return; }
+    if (a.startsWith("set relax ")) { _p.servo.setRelax(a.substring(10).toInt()); return; }
+    if (a.startsWith("set closetime ")) { _p.servo.setCloseMs(a.substring(14).toInt()); return; }
+    if (a.startsWith("set time ")) { _p.servo.setOpenMs(a.substring(9).toInt()); return; }
     if (a.startsWith("set open ")) { _p.servo.setOpenAngle(a.substring(9).toInt()); return; }
   }
   LOG("SYSTEM", "Unknown command \"%s\" - type help", line.c_str());

@@ -203,13 +203,11 @@ export default function Simulation() {
                       flex flex-wrap items-center gap-3">
         <Chip tone="warn" dot>Simulation</Chip>
         <span className="text-[13.5px] text-amber-100">
-          Nothing on this page is real or recorded. No request is sent to the portal, the
-          database or any device - simulated steps never enter the audit trail.
+          Nothing on this page is real or recorded.
         </span>
       </div>
 
-      <PageHeader eyebrow="Demo mode" title="System simulation"
-        sub="Walk through how each part of the lab works - door, safety, robots, inventory, automations, knowledge and AI - without the hardware." />
+      <PageHeader eyebrow="Demo mode" title="System simulation" />
 
       <div className="card p-4 flex flex-wrap items-center gap-2">
         {GROUPS.map(g => <div key={g} className="w-full flex flex-wrap 2xl:flex-nowrap items-center gap-1.5">
@@ -262,7 +260,7 @@ export default function Simulation() {
 
       <div className="grid xl:grid-cols-3 gap-6">
         <section className="xl:col-span-2">
-          <SectionTitle icon={<FlaskConical size={15} />} sub="Simulated timeline - timestamps are this browser's clock.">
+          <SectionTitle icon={<FlaskConical size={15} />}>
             Simulated events
           </SectionTitle>
           <div className="card p-5 min-h-[240px]">

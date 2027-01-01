@@ -53,9 +53,9 @@ export default function DoorStatus({ onNavigate }: { onNavigate?: () => void }) 
       className="block mx-3 mb-3 rounded-xl border border-ink-600/70 bg-ink-800/60
                  px-3.5 py-3 hover:border-ink-500 transition-colors"
       aria-label={`${s.lab.code} door status`}>
-      <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.12em] text-slate-400">
+      <div className="flex items-center gap-2 text-[11.5px] uppercase tracking-[0.12em] text-slate-400">
         <DoorClosed size={13} className="text-accent-300" />
-        <span className="mono !text-[10.5px] text-slate-300">{s.lab.code}</span>
+        <span className="mono !text-[11.5px] text-slate-300">{s.lab.code}</span>
         <span>door</span>
       </div>
       <dl className="mt-2 space-y-1.5 text-[12.5px]">
@@ -68,7 +68,7 @@ export default function DoorStatus({ onNavigate }: { onNavigate?: () => void }) 
           {door === null ? <span className="text-slate-400">Not reported</span> : (
             <span className={stale ? 'text-slate-400' : 'text-slate-100'}>
               {door ? 'Closed' : 'Open'}
-              {stale && <span className="text-[10.5px] text-slate-500"> (last reported)</span>}
+              {stale && <span className="text-[11.5px] text-slate-500"> (last reported)</span>}
             </span>
           )}
         </Row>

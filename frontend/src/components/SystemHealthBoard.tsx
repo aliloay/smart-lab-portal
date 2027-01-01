@@ -27,7 +27,7 @@ export default function SystemHealthBoard() {
   const groups = Object.keys(GROUP).map(g => [g, h?.services.filter(s => s.group === g) ?? []] as const).filter(([, l]) => l.length)
   return (
     <section className="mb-8">
-      <SectionTitle icon={<Activity size={15} />} sub="Real checks only: background probes for services, heartbeats for devices. Nothing is assumed healthy."
+      <SectionTitle icon={<Activity size={15} />}
         action={<button className="btn-ghost btn-sm" onClick={load}><RefreshCw size={13} /> Refresh</button>}>System health</SectionTitle>
       {error && <p className="text-[12px] text-bad-soft mb-2">{error}</p>}
       {h && <div className="flex flex-wrap gap-2 mb-3">

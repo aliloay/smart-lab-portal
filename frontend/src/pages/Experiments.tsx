@@ -45,7 +45,6 @@ export default function Experiments({ labId, embedded }: { labId?: number; embed
   return (
     <div>
       {!embedded && <PageHeader eyebrow="Thesis" title="Experiments"
-        sub="Controlled physical experiments: every record made while one runs is stamped with its code."
         actions={<button className="btn-primary" onClick={() => setCreating(true)}><Plus size={16} />Plan experiment</button>} />}
       {embedded && <div className="mb-3 flex justify-end">
         <button className="btn-primary btn-sm" onClick={() => setCreating(true)}><Plus size={14} />Plan experiment</button></div>}

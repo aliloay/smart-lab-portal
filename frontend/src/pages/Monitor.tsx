@@ -330,7 +330,7 @@ function Tile({ t, size }: { t: MonitorTile; size: 'lg' | 'md' | 'sm' }) {
                 : bad ? 'border-bad bg-bad text-white animate-pulse' : 'border-ok/40 bg-ok/10 text-ok-soft'
               return <span key={k} title={t.env_online === false ? 'Environment node offline'
                   : bad ? `${k} DETECTED` : `${k} sensor active - no danger`}
-                className={`px-1.5 rounded border text-[10.5px] font-bold uppercase tracking-wide ${cls}`}>
+                className={`px-1.5 rounded border text-[11.5px] font-bold uppercase tracking-wide ${cls}`}>
                 {k}{bad ? '!' : ' ok'}</span>
             })}
           </span>
@@ -356,7 +356,7 @@ function CameraBadges({ t, onOpen }: { t: MonitorTile; onOpen: () => void }) {
   return (
     <div className="relative flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold">
       <button onClick={onOpen} title="Open this lab's camera full screen"
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/70 text-[10.5px] font-bold tracking-wider text-white hover:bg-black">
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/70 text-[11.5px] font-bold tracking-wider text-white hover:bg-black">
         <span className={`w-1.5 h-1.5 rounded-full ${live ? 'bg-bad animate-pulse' : 'bg-slate-500'}`} />
         {live ? 'LIVE' : 'CAMERA OFFLINE'}</button>
       {live && <span className="px-2 py-0.5 rounded-md bg-black/70 text-white tnum">{c.people ?? 0} seen · {c.inside} entered</span>}
@@ -383,7 +383,7 @@ function Chip({ label, value, icon, tone, dim, size }: {
 }) {
   return (
     <div className="rounded-xl border border-ink-600/60 bg-ink-900/60 px-3 py-2 min-w-0">
-      <div className="text-[10.5px] uppercase tracking-[0.16em] text-slate-400 truncate">{label}
+      <div className="text-[11.5px] uppercase tracking-[0.16em] text-slate-400 truncate">{label}
         {dim && <span className="ml-1.5 normal-case tracking-normal text-warn-soft">last known</span>}</div>
       <div className={`flex items-center gap-2 font-extrabold leading-tight ${size} ${TEXT[tone]} ${dim ? 'opacity-60' : ''}`}>
         <span className="[&>svg]:w-[0.9em] [&>svg]:h-[0.9em] [&>svg]:shrink-0">{icon}</span>

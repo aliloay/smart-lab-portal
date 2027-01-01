@@ -49,12 +49,26 @@ class BackendClient {
   // Checkout by weight: the bin weighed before and after (the portal decides).
   CompleteReply checkoutDone(long commandId, bool lidOpened, bool lidClosed, float beforeG, float afterG);
   // A settled change nobody requested (staff are alerted).
-  void weightChange(float deltaG, float massG);
+  // inRequest: a step while the lid is open for a request (shown only, no alarm). The reply holds the display's text.
+  ScanReply weightChange(float deltaG, float massG, bool inRequest = false);
+  // 0.13: the lid was opened (or closed again) by hand.
+  ScanReply lidByHand(bool open, float beforeG, float nowG);
   bool reachable() const { return _lastOk; }
   int lastHttpCode() const { return _lastCode; }
+  void newCycle() { _cycle = String(esp_random(), HEX) + String(millis(), HEX); }   // 0.10.6: one number per lid cycle, so a repeated result counts once
+  // Any HTTP status counts as an answer; only "no answer" (code < 0) speaks against the link.
+  uint8_t failsInRow() const { return _failsInRow; }
+  uint8_t failsOfLast10() const { return __builtin_popcount(_history & 0x3FF); }
+  void resetLink() { _failsInRow = 0; _history = 0; }
 
  private:
-  String request(const char *method, const String &path, const String &body, int *code);
+  // tries = 2 only for the records of a take / return. Repeated only when the connection was never made (code -1), so
+  // the portal cannot get the same record twice.
+  String request(const char *method, const String &path, const String &body, int *code, uint8_t tries = 1);
+  String requestOnce(const char *method, const String &path, const String &body, int *code);
+  String _cycle;              // number of this lid cycle (0.10.6); the portal answers a repeat with its first answer
   bool _lastOk = false;
   int _lastCode = -1;
+  uint8_t _failsInRow = 0;
+  uint16_t _history = 0;      // last requests, 1 = no answer
 };

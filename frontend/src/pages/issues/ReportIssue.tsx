@@ -132,8 +132,7 @@ function ReportIssueForm({ onAnother }: { onAnother: () => void }) {
 
   return (
     <form onSubmit={submit} className="max-w-3xl mx-auto space-y-4" noValidate>
-      <PageHeader eyebrow="Maintenance & operations" title="Report an issue"
-        sub="Broken, missing, unsafe or not working? Tell the laboratory team - it takes about a minute." />
+      <PageHeader eyebrow="Maintenance & operations" title="Report an issue" />
 
       {error && <ErrorBanner message={error} onDismiss={() => setError('')} />}
 

@@ -1,0 +1,512 @@
+{
+ "about": "The things in the laboratory that people ask about: what they are, where they stand and how they are used. Places: from the owner (27 October and 29 December 2026). Everything that changes (online, readings, stock) is read from the records and is never written here.",
+ "date": "2026-12-29",
+ "entities": [
+  {
+   "id": "ur5e",
+   "name": "UR5e",
+   "the": "The UR5e",
+   "type": "robot",
+   "kind_name": "robot arm",
+   "aliases": [
+    "ur5e",
+    "universal robots?(?: arm)?",
+    "white(?: and blue)? robot"
+   ],
+   "device": "UR5E",
+   "detector": "ur5e_robot",
+   "about": [
+    "ur5e",
+    "robots"
+   ],
+   "what": "a robot arm with six joints, made by Universal Robots",
+   "does": "It is used for robotics exercises and experiments. The portal only reads its state and joint positions; it cannot move it.",
+   "how": "The laptop reads the joint positions from the robot's own controller 50 times per second and shows them on a 3D copy of the robot.",
+   "use": "Only trained people operate it, with its own hand-held control panel.",
+   "safety": "Keep out of its reach while it moves. The red emergency stop button is on its control panel.",
+   "place": "near the windows and the TA's desk",
+   "look": "the white-and-blue robot",
+   "fixed": true
+  },
+  {
+   "id": "fanuc",
+   "name": "FANUC",
+   "the": "The FANUC robot",
+   "type": "robot",
+   "kind_name": "robot arm",
+   "aliases": [
+    "fanuc(?: er 4ia| er-4ia| robot| arm)?",
+    "yellow robot"
+   ],
+   "device": "FANUC",
+   "detector": "fanuc_robot",
+   "about": [
+    "fanuc",
+    "robots"
+   ],
+   "what": "an industrial robot arm with six joints, a FANUC ER-4iA",
+   "does": "It is used for robotics exercises. The portal only reads its joint positions; it cannot move it.",
+   "how": "The laptop reads the joint positions from the controller's own web page about four times per second.",
+   "use": "Only trained people operate it, with its own hand-held control panel.",
+   "safety": "Stay outside its clear panels while it is switched on. The red emergency stop button is on its control panel.",
+   "place": "on the door side, opposite the UR5e",
+   "look": "the yellow robot behind clear panels",
+   "fixed": true
+  },
+  {
+   "id": "robots",
+   "name": "robots",
+   "the": "The robots",
+   "type": "robots",
+   "kind_name": "robot arms",
+   "aliases": [
+    "(?:both |two |industrial )?robots?(?: arms?)?",
+    "robotic arms?"
+   ],
+   "device": null,
+   "detector": null,
+   "about": [
+    "robots"
+   ],
+   "what": "two robot arms with six joints each: a UR5e and a FANUC ER-4iA",
+   "does": "They are used for robotics exercises. The portal only reads their positions; it cannot move them.",
+   "how": "The laptop reads the joint positions from the robots' own controllers and shows them on 3D copies.",
+   "use": "Only trained people operate them, with the robots' own hand-held control panels.",
+   "safety": "Keep out of the reach of a robot while it moves. The red emergency stop button is on its control panel.",
+   "place": "the UR5e near the windows and the TA's desk, the FANUC on the door side opposite it",
+   "look": "the white-and-blue UR5e, and the yellow FANUC behind clear panels",
+   "fixed": true,
+   "plural": true
+  },
+  {
+   "id": "ur5e_pendant",
+   "name": "UR5e control panel",
+   "the": "The UR5e control panel",
+   "type": "pendant",
+   "kind_name": "robot control panel",
+   "aliases": [
+    "ur5e (?:teach )?(?:pendant|control panel|panel|tablet)",
+    "(?:teach )?pendant of the ur5e"
+   ],
+   "device": null,
+   "detector": "ur5e_teach_pendant",
+   "about": [
+    "robots",
+    "ur5e"
+   ],
+   "what": "the hand-held control panel of the UR5e, also called teach pendant",
+   "does": "Trained people use it to move, program and stop the robot.",
+   "how": "It is connected directly to the robot's controller and works without the portal.",
+   "use": "Only trained people use it. The red button is the emergency stop.",
+   "safety": "Do not touch it while somebody works with the robot.",
+   "place": "at the UR5e, near the windows",
+   "look": "the flat screen with a red button",
+   "fixed": true
+  },
+  {
+   "id": "fanuc_pendant",
+   "name": "FANUC control panel",
+   "the": "The FANUC control panel",
+   "type": "pendant",
+   "kind_name": "robot control panel",
+   "aliases": [
+    "fanuc (?:teach )?(?:pendant|control panel|panel|tablet)",
+    "(?:teach )?pendant of the fanuc"
+   ],
+   "device": null,
+   "detector": "fanuc_teach_pendant",
+   "about": [
+    "robots",
+    "fanuc"
+   ],
+   "what": "the hand-held control panel of the FANUC robot, also called teach pendant",
+   "does": "Trained people use it to move, program and stop the robot.",
+   "how": "It is connected directly to the robot's controller and works without the portal.",
+   "use": "Only trained people use it. The red button is the emergency stop.",
+   "safety": "Do not touch it while somebody works with the robot.",
+   "place": "at the FANUC robot, on the door side",
+   "look": "the hand-held panel with keys and a red button",
+   "fixed": true
+  },
+  {
+   "id": "door_controller",
+   "name": "door controller",
+   "the": "The door controller",
+   "type": "door",
+   "kind_name": "door controller",
+   "aliases": [
+    "doorcontroller",
+    "master",
+    "door station",
+    "door system",
+    "card reader",
+    "rfid reader",
+    "finger (?:sensor|reader|scanner)",
+    "door screen"
+   ],
+   "device": "MASTER_LAB",
+   "detector": "master_node",
+   "about": [
+    "door_controller",
+    "door"
+   ],
+   "what": "the box that checks who wants to enter and unlocks the door",
+   "does": "It reads the card and the fingerprint, asks the laptop about QR codes and faces, and unlocks the door only when both steps belong to the same person.",
+   "how": "Step 1 is a card or a QR code, step 2 the fingerprint or the face of the same person.",
+   "use": "Show your card or QR code, then put your finger on the sensor or look into the camera. Follow the screen.",
+   "safety": null,
+   "place": null,
+   "look": "the box with a screen, a card reader and a fingerprint sensor",
+   "fixed": false,
+   "place_note": "The door controller is a prototype in the Robotics Lab and can be moved. It is not installed at the lab's entrance yet, so ask the lab team where it stands today."
+  },
+  {
+   "id": "door_camera",
+   "name": "door camera",
+   "the": "The door camera",
+   "type": "door",
+   "kind_name": "door camera",
+   "aliases": [
+    "doorcamera",
+    "entry camera",
+    "face camera"
+   ],
+   "device": "CAM_LAB",
+   "detector": null,
+   "about": [
+    "door_camera",
+    "door"
+   ],
+   "what": "the small camera of the door controller",
+   "does": "It reads QR codes and takes the picture for the face check.",
+   "how": "The laptop reads the picture and tells the door controller which person it shows. The camera itself cannot open the door.",
+   "use": "Hold the QR code in front of it, or look straight into it.",
+   "safety": null,
+   "place": null,
+   "look": "the small camera at the door box",
+   "fixed": false,
+   "place_note": "The door camera belongs to the door controller, a movable prototype in the Robotics Lab. It is not installed at the lab's entrance yet."
+  },
+  {
+   "id": "environment_node",
+   "name": "environment node",
+   "the": "The environment node",
+   "type": "sensor",
+   "kind_name": "sensor box",
+   "aliases": [
+    "envnode",
+    "(?:temperature|humidity|gas|smoke|flame|fire|motion|room|dht22) sensors?",
+    "gas detector",
+    "smoke detector"
+   ],
+   "device": "ENV_LAB",
+   "detector": "environment_node",
+   "about": [
+    "environment_node"
+   ],
+   "what": "a small box that watches the air and the room",
+   "does": "It measures temperature and humidity and notices smoke or gas, a flame and motion. It switches nothing.",
+   "how": "It sends its values to the portal every 10 seconds, and a flame or gas at once.",
+   "use": "You do not have to operate it. Do not cover it.",
+   "safety": "It is not a certified fire alarm. In a real fire follow the building's procedure.",
+   "place": null,
+   "look": null,
+   "fixed": false,
+   "place_note": "The environment node is in the Robotics Lab. It is a movable box, so ask the lab team where it stands today."
+  },
+  {
+   "id": "consumables_bin",
+   "name": "consumables bin",
+   "the": "The consumables bin",
+   "type": "bin",
+   "kind_name": "weighing box for small parts",
+   "aliases": [
+    "consumablesbin",
+    "consumables",
+    "weighing (?:box|bin)",
+    "resistor (?:scale|box)",
+    "(?:screw|parts|piece) (?:scale|box|counter)s?",
+    "scale"
+   ],
+   "device": "BIN_NODE",
+   "detector": "consumables_node",
+   "about": [
+    "consumables_bin"
+   ],
+   "what": "a container on a scale for small parts such as resistors or screws",
+   "does": "It weighs the parts and works out how many are left.",
+   "how": "Weight now minus the empty container, divided by the weight of one piece, gives the number of pieces.",
+   "use": "Take or add parts and leave the container on the scale until the number on its display settles.",
+   "safety": null,
+   "place": null,
+   "look": "the container on the scale with a small display",
+   "fixed": false,
+   "place_note": "The consumables bin is in the Robotics Lab. It is a movable box, so ask the lab team where it stands today."
+  },
+  {
+   "id": "reusable_bin",
+   "name": "reusable bin",
+   "the": "The reusable bin",
+   "type": "bin",
+   "kind_name": "box for borrowed items",
+   "aliases": [
+    "reusablebin",
+    "reusables",
+    "borrow(?:ing)? box",
+    "loan box",
+    "nfc (?:bin|box)",
+    "(?:breadboard|breadboards|items?|equipment) box"
+   ],
+   "device": "REUSE_BIN",
+   "detector": "reusable_bin",
+   "about": [
+    "reusable_bin"
+   ],
+   "what": "a box with a lid for things people borrow, such as breadboards",
+   "does": "It opens its lid for a loan or a return and records who has which item.",
+   "how": "Each item has an NFC tag that names it, and a scale confirms what was taken or put back.",
+   "use": "To borrow, choose the item in the portal and take it when the lid opens. To return it, hold its tag to the box and put it in.",
+   "safety": "Keep your fingers away from the lid while it moves.",
+   "place": null,
+   "look": "the box with the lid and a small display",
+   "fixed": false,
+   "place_note": "The reusable bin is in the Robotics Lab. It is a movable box, so ask the lab team where it stands today."
+  },
+  {
+   "id": "camera_1",
+   "name": "camera 1",
+   "the": "Camera 1",
+   "type": "camera",
+   "kind_name": "security camera",
+   "aliases": [
+    "camera 0?1",
+    "first camera"
+   ],
+   "device": "SECCAM_LAB01",
+   "detector": null,
+   "about": [
+    "cameras"
+   ],
+   "what": "one of the two security cameras",
+   "does": "It sees how many people are in the lab and which seats and PCs are used.",
+   "how": "The laptop looks for people in its picture. No continuous video is recorded.",
+   "use": "You do not have to operate it.",
+   "safety": null,
+   "place": "in the corner on the door side, at the far end from the door",
+   "look": null,
+   "fixed": true
+  },
+  {
+   "id": "camera_2",
+   "name": "camera 2",
+   "the": "Camera 2",
+   "type": "camera",
+   "kind_name": "security camera",
+   "aliases": [
+    "camera 0?2",
+    "second camera"
+   ],
+   "device": "SECCAM_LAB02",
+   "detector": null,
+   "about": [
+    "cameras"
+   ],
+   "what": "one of the two security cameras",
+   "does": "It sees how many people are in the lab and which seats and PCs are used.",
+   "how": "The laptop looks for people in its picture. No continuous video is recorded.",
+   "use": "You do not have to operate it.",
+   "safety": null,
+   "place": "in the corner by the windows, diagonally opposite camera 1",
+   "look": null,
+   "fixed": true
+  },
+  {
+   "id": "cameras",
+   "name": "security cameras",
+   "the": "The security cameras",
+   "type": "camera",
+   "kind_name": "security cameras",
+   "plural": true,
+   "aliases": [
+    "cameras?"
+   ],
+   "device": "SECCAM",
+   "detector": null,
+   "about": [
+    "cameras"
+   ],
+   "what": "two fixed cameras that watch the lab",
+   "does": "They see how many people are inside, which seats and PCs are used and whether equipment is moved.",
+   "how": "The laptop looks for people in the pictures. No continuous video is recorded.",
+   "use": "You do not have to operate them.",
+   "safety": null,
+   "place": "in two opposite corners: camera 1 on the door side at the far end, camera 2 by the windows",
+   "look": null,
+   "fixed": true
+  },
+  {
+   "id": "lab_pc",
+   "name": "lab PC",
+   "the": "The lab PCs",
+   "type": "pc",
+   "kind_name": "lab PC",
+   "plural": true,
+   "aliases": [
+    "lab pc",
+    "pc"
+   ],
+   "device": "PC_",
+   "detector": "lab_pc",
+   "about": [
+    "lab_pcs"
+   ],
+   "what": "the computers for the students' work",
+   "does": "They report to the portal whether they are switched on and in use.",
+   "how": "A small program on each PC sends a report every 30 seconds.",
+   "use": "Choose a free PC and sign in with your university account.",
+   "safety": null,
+   "place": "most of them on the central table; PC-01 to PC-04 stand at the lab engineer's desk and the desk in front of it, PC-16 on the TA's desk",
+   "look": null,
+   "fixed": true,
+   "seen": {
+    "the": "A lab PC",
+    "name": "lab PC",
+    "plural": false,
+    "what": "one of the computers for the students' work",
+    "does": "It reports to the portal whether it is switched on and in use."
+   }
+  },
+  {
+   "id": "relay_pc",
+   "name": "engineer's PC",
+   "the": "The engineer's PC",
+   "type": "pc",
+   "kind_name": "PC of the lab engineer",
+   "aliases": [
+    "engineer'?s? pc",
+    "relay pc",
+    "pc of the (?:lab )?engineer",
+    "relay"
+   ],
+   "device": "PC_ENG",
+   "detector": null,
+   "about": [
+    "relay",
+    "lab_pcs"
+   ],
+   "what": "the PC of the lab engineer; it also runs the relay",
+   "does": "Its relay passes the reports of the lab PCs on to the portal, because they are in another network.",
+   "how": "Only the portal's own connections are passed on, nothing else.",
+   "use": "It must be switched on, otherwise the lab PCs are shown as offline.",
+   "safety": null,
+   "place": "on the lab engineer's desk, across from the door",
+   "look": null,
+   "fixed": true
+  },
+  {
+   "id": "switch",
+   "name": "network switch",
+   "the": "The network switch",
+   "type": "network",
+   "kind_name": "network switch",
+   "aliases": [
+    "(?:network|ethernet|lan) switch",
+    "switch"
+   ],
+   "device": null,
+   "detector": "network_switch",
+   "about": [
+    "network"
+   ],
+   "what": "a box with network sockets, made by TP-Link",
+   "does": "It connects the devices that have a network cable, such as the robots, with the router and the laptop.",
+   "how": "Each cable goes into one socket; a light at the socket shows a connection.",
+   "use": "You do not have to operate it. Do not pull out cables.",
+   "safety": null,
+   "place": null,
+   "look": null,
+   "fixed": false,
+   "place_note": "The network switch is in the Robotics Lab. Its exact place is not recorded, so please ask the lab team."
+  },
+  {
+   "id": "router",
+   "name": "router",
+   "the": "The router",
+   "type": "network",
+   "kind_name": "Wi-Fi router",
+   "aliases": [
+    "(?:wifi |lab |smart lab |vodafone )?router",
+    "access point"
+   ],
+   "device": null,
+   "detector": "network_router",
+   "about": [
+    "network"
+   ],
+   "what": "the box that makes the laboratory's own network",
+   "does": "The boards and cameras use its Wi-Fi; the laptop and the robots are connected by cable.",
+   "how": "It works without the internet.",
+   "use": "You do not have to operate it. If it is restarted, the devices come back by themselves.",
+   "safety": null,
+   "place": null,
+   "look": null,
+   "fixed": false,
+   "place_note": "The router is in the Robotics Lab. Its exact place is not recorded, so please ask the lab team."
+  },
+  {
+   "id": "laptop",
+   "name": "laptop",
+   "the": "The laptop",
+   "type": "server",
+   "kind_name": "server of the Smart Lab",
+   "aliases": [
+    "(?:server )?laptop",
+    "server",
+    "portal server",
+    "master pc"
+   ],
+   "device": null,
+   "detector": null,
+   "about": [
+    "laptop",
+    "portal"
+   ],
+   "what": "the computer that runs the whole Smart Lab",
+   "does": "It runs the portal, the database, the automations, the camera analysis and the assistant.",
+   "how": "All devices report to it over the laboratory network.",
+   "use": "It must stay switched on and connected to the laboratory network.",
+   "safety": null,
+   "place": null,
+   "look": null,
+   "fixed": false,
+   "place_note": "The laptop has no fixed place. It must stay switched on and connected to the lab network, so ask the lab team where it stands."
+  },
+  {
+   "id": "lab_door",
+   "name": "lab door",
+   "the": "The lab door",
+   "type": "door",
+   "kind_name": "door",
+   "aliases": [
+    "(?:lab |front )?door",
+    "door lock",
+    "lock",
+    "entrance"
+   ],
+   "device": "MASTER_LAB",
+   "detector": "lab_door",
+   "about": [
+    "door"
+   ],
+   "what": "the door of the Robotics Lab",
+   "does": "The access system is made for it: a card or QR code first, then the fingerprint or face of the same person. So far that system is a prototype and is not installed at this door.",
+   "how": "Only the door controller can unlock the lock of the access system.",
+   "use": "Show your card or QR code, then your finger or face.",
+   "safety": null,
+   "place": null,
+   "look": null,
+   "fixed": false,
+   "place_note": "The Robotics Lab and its door are in Building S, Floor 2, Room 224."
+  }
+ ]
+}

@@ -51,7 +51,7 @@ export default function BookingEquipment({ labId, start, end, value, onChange, o
 
   return (
     <div className="space-y-5">
-      <Group icon={<Boxes size={14} />} title="Smart bin" sub="Tagged items you take from the bin and return with a scan.">
+      <Group icon={<Boxes size={14} />} title="Smart bin">
         <Pick selected={value.bin_asset_ids.length === 0} onClick={() => onChange({ ...value, bin_asset_ids: [] })}>None</Pick>
         {opts.bin_items.map(i => {
           const reserved = i.state !== 'AVAILABLE'
@@ -65,7 +65,7 @@ export default function BookingEquipment({ labId, start, end, value, onChange, o
         {!opts.bin_items.length && <Empty>No smart-bin items in this laboratory.</Empty>}
       </Group>
 
-      <Group icon={<Package size={14} />} title="Consumables" sub="Resistors, LEDs ... and how many you expect to use.">
+      <Group icon={<Package size={14} />} title="Consumables">
         <Pick selected={value.consumables.length === 0} onClick={() => onChange({ ...value, consumables: [] })}>None</Pick>
         {opts.consumables.map(c => (
           <label key={c.id} className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px]
@@ -79,7 +79,7 @@ export default function BookingEquipment({ labId, start, end, value, onChange, o
         {!opts.consumables.length && <Empty>No consumables set up in this laboratory yet.</Empty>}
       </Group>
 
-      <Group icon={<Cpu size={14} />} title="Working on" sub="Pick all you will use - a robot and a PC together is fine.">
+      <Group icon={<Cpu size={14} />} title="Working on">
         <Pick selected={value.workstations.length === 0} onClick={() => onChange({ ...value, workstations: [] })}>None</Pick>
         {opts.workstations.map(w => {
           const reserved = w.state !== 'AVAILABLE'
@@ -108,11 +108,11 @@ export function equipmentSummary(v: BookingEquipmentChoice, opts?: EquipmentOpti
   return out
 }
 
-function Group({ icon, title, sub, children }: { icon: React.ReactNode; title: string; sub: string; children: React.ReactNode }) {
+function Group({ icon, title, sub, children }: { icon: React.ReactNode; title: string; sub?: string; children: React.ReactNode }) {
   return (
     <section>
       <div className="flex items-center gap-2 text-[13px] font-medium text-white"><span className="text-accent-300">{icon}</span>{title}</div>
-      <div className="text-[12px] text-slate-400 mb-2">{sub}</div>
+      {sub && <div className="text-[12px] text-slate-400 mb-2">{sub}</div>}
       <div className="flex flex-wrap gap-2">{children}</div>
     </section>)
 }

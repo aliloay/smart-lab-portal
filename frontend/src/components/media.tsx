@@ -206,7 +206,7 @@ export function PhotoPicker({ files, onChange, maxFiles = 6, maxMb = 12, disable
                                       border-ink-600 aspect-square bg-ink-900">
               <img src={f.url} alt={f.file.name} className="w-full h-full object-cover" />
               <div className="absolute inset-x-0 bottom-0 px-1.5 py-1 bg-ink-950/80
-                              text-[10px] text-slate-300 truncate">
+                              text-[11px] text-slate-300 truncate">
                 {(f.file.size / 1024 / 1024).toFixed(1)} MB
               </div>
               {!disabled && (

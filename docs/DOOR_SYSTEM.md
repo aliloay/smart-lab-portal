@@ -224,7 +224,7 @@ Printed by the server on every detection, e.g. `qr 15ms  face 9ms`.
 | QR decode (laptop) | 7 – 26 ms |
 | Face detect + recognize (laptop) | 4 – 17 ms |
 | Camera analyze interval | 150 ms |
-| Master poll interval | 250 ms |
+| Master poll interval (setting in the firmware, `CAMERA_POLL_MS`) | 100 ms |
 
 The laptop contributes roughly 20ms of the round trip. The remaining latency
 is camera capture, JPEG encoding and the WiFi link — which is where any

@@ -29,6 +29,8 @@ void LidSensorManager::update() {
   }
 }
 
+bool LidSensorManager::leftSeat() const { return _fitted && digitalRead(PIN_REED) != REED_LEVEL_WHEN_CLOSED; }
+
 bool LidSensorManager::takeChange(LidState *now) {
   if (!_changed) return false;
   _changed = false;

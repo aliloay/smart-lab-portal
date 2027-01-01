@@ -70,8 +70,7 @@ export default function Emergency() {
 
   return (
     <div className="max-w-6xl">
-      <PageHeader eyebrow="Administration" title="Emergency"
-        sub="Open or lock a lab door, warn people at the door and on the PCs, sound the alarm. Every action is logged and sent to all staff."
+      <PageHeader eyebrow="Administration" title="Emergency" sub="Every action is logged and sent to all staff."
         actions={session && (
           <div className="flex items-center gap-2">
             <Chip tone="bad" dot>Controls open · {mmss(session.expiresAt - now)}</Chip>
@@ -89,8 +88,7 @@ export default function Emergency() {
           {st.password_set && !session && <Unlock_ onOpen={setSession} />}
 
           <section>
-            <SectionTitle icon={<Siren size={15} />}
-              sub="The door controller reads its lab's state every second and applies it itself.">
+            <SectionTitle icon={<Siren size={15} />}>
               Laboratories</SectionTitle>
             <div className="grid lg:grid-cols-2 gap-4">
               {st.labs.map(l => <LabCard key={l.lab_id} l={l} open={!!session} run={run} />)}
@@ -329,8 +327,7 @@ function PasswordCard({ run }: { run: (fn: (t: string) => Promise<unknown>) => P
   }
   return (
     <section>
-      <SectionTitle icon={<KeyRound size={15} />}
-        sub="Stored hashed in the database; the .env password stops working once changed here.">
+      <SectionTitle icon={<KeyRound size={15} />}>
         Emergency password</SectionTitle>
       <form onSubmit={save} className="card p-4 flex flex-wrap items-end gap-3">
         <div className="w-full sm:w-60"><Field label="New password" hint="At least 6 characters" htmlFor="em-new">

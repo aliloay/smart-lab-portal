@@ -345,6 +345,34 @@ def test_faq_meaning_match_rules(monkeypatch, tmp_path):
     assert agent.faq_semantic(cfg, "Which device actually unlocks the door?") is None
 
 
+def test_many_wordings_are_prepared_in_steps_and_no_question_waits(tmp_path, monkeypatch):
+    """With 300 checked answers one call for all wordings never finished in time, for every question again (30 Dec 2026)."""
+    import numpy as np
+    (tmp_path / "docs" / "faq").mkdir(parents=True)
+    (tmp_path / "docs" / "faq" / "a.md").write_text("".join(
+        f"## Q: Which part has number {i}?\n**A:** Part {i}.\nSource: x\n\n" for i in range(100)), encoding="utf-8")
+    steps = []
+
+    def fake_embed(cfg, texts, prefix, **k):
+        steps.append(len(texts))
+        v = np.array([[int("".join(filter(str.isdigit, t)) or 0) + 1, 1, 0] for t in texts], dtype=np.float32)
+        return v / np.linalg.norm(v, axis=1, keepdims=True)
+    monkeypatch.setattr(agent.kb, "embed", fake_embed)
+    agent._FAQ_SEM.clear()
+    data = tmp_path / "data"
+    data.mkdir()
+    cfg = {"repo": str(tmp_path), "data": str(data)}
+    assert agent.faq_semantic(cfg, "Which part has number 7?") is None           # being prepared: no answer from here yet
+    for t in [t for t in agent.threading.enumerate() if t.name == "faq-vectors"]:
+        t.join(20)
+    assert max(steps) <= agent.FAQ_STEP and sum(steps) == 100 and (data / "faq_vectors.npz").is_file()
+    steps.clear()
+    agent._FAQ_SEM.clear()                                                       # a restart reads the file
+    agent.faq_semantic(cfg, "Which part has number 7?")
+    assert steps == [1]                                                          # only the question itself
+    agent._FAQ_SEM.clear()
+
+
 def test_today_and_now_state_is_live_data():
     """'Why is the robotics lab closed today?' reached the model, which invented a reason (23 Nov)."""
     for q in ["Why is the robotics lab closed today?", "Who is inside the lab right now?",

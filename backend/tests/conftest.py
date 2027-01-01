@@ -24,6 +24,7 @@ os.environ["BACKUP_STATUS_PATH"] = ""      # the real backup status on this mach
 os.environ["DEVICE_PROBES"] = "0"          # no probe ever reaches a real device from a test
 os.environ["MARKER_WARMUP"] = "0"          # no background marker rendering during tests
 os.environ["APPEARANCE_WARMUP"] = "0"      # no background reference loading during tests
+os.environ["ASSISTANT_WARMUP"] = "0"       # no background model work during tests (services/assistant/meaning.py)
 os.environ["ROBOT_CONTROL"] = "dry_run"           # production is "off" (monitoring only, 2026-10-29); the control tests keep checking the parked code
 os.environ["PC_ENROLL_OPEN"] = "true"      # closed by default since 2026-11-11; the kit tests enrol PCs
 os.environ["TTL_CACHE"] = "0"              # every read fresh in tests (app/core/ttl.py)
@@ -36,6 +37,7 @@ os.environ["DEVICE_API_KEY"] = TEST_DEVICE_KEY
 # (2026-10-14: OLLAMA_CPU_ONLY=true on this laptop broke two GPU-fallback tests).
 os.environ["OLLAMA_CPU_ONLY"] = "false"
 os.environ["OLLAMA_GPU_POLICY"] = "gpu"      # tests that need "auto" set it themselves
+os.environ["AI_EMBED_MODEL"] = ""            # no comparison by meaning with the real Ollama of this laptop: the tests fake it
 
 
 def _ensure_test_database(url: str) -> None:
@@ -98,6 +100,10 @@ def db():
 @pytest.fixture(autouse=True)
 def _clean(db):
     """Truncate between tests so each one starts from a known empty state."""
+    from app.api.routes import reusable
+    reusable._held.clear()                    # what the bin holds is remembered in the program's memory
+    from app.services import devices as _dev
+    _dev._no_picture.clear()                  # "no picture since" of an earlier test's camera with the same id
     yield
     names = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
     db.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))

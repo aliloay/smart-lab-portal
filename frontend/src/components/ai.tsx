@@ -1,31 +1,30 @@
 /**
  * AI assistant UI.
  *
- * staff:   answers from the portal's own analytics through read-only tools.
- * student: answers from the student's own bookings/reports and the lab list.
- * See backend app/services/ai.py. The model is either free and local
- * (Ollama). Common questions (next booking, free labs, weekly /
- * monthly report, who is inside, equipment use, repeated problems) are
- * answered instantly by the agent from the records, with or without a
- * model. The priority list is deterministic and always works.
+ * One chat for both tabs (2026-12-29): "Lab data" asks the records first, "Project knowledge" the checked answers and
+ * the project's documents first; either may use the other source (backend app/services/assistant). Students get their
+ * own bookings, their reports and the lab list. Most answers come straight from the records or the checked answers,
+ * with or without a language model; the page shows the answer, the lines that help and the source in plain words.
  */
 import { FormEvent, ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowUpRight, BookOpen, Bot, ThumbsDown, ThumbsUp, ListOrdered, Maximize2, MessageCircle, Mic, Minimize2, ScanLine, Send, Sparkles, Square, TriangleAlert, Volume2, VolumeX, X, Zap } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Bot, ThumbsDown, ThumbsUp, ListOrdered, Maximize2, MessageCircle, Mic, Minimize2, ScanLine, Send, Sparkles, Square, TriangleAlert, VolumeX, X } from 'lucide-react'
 import { MAX_RECORD_MS, Recording, VoiceStatus, micSupported, speak, spokenSummary, stopSpeaking, transcribe, voiceStatus } from '../lib/voice'
-import { AiAction, AiAnswer, AiChartData, AiStatus, Priority, aiAskStream, api } from '../lib/api'
+import { AiAction, AiAnswer, AiChartData, Priority, aiAskStream, api } from '../lib/api'
+import { AnswerParts, spokenText, waitText } from '../lib/answer'
 import { isStaff, useAuth } from '../lib/auth'
+import AnswerExtras, { AnswerFoot } from './answer'
 import { Chip, EmptyState, SeverityBadge, Skeleton, Spinner } from './ui'
 
-type Turn = {
-  role: 'user' | 'assistant'; content: string; tools?: string[]
+type Turn = AnswerParts & {
+  role: 'user' | 'assistant'; content: string
+  /** Straight from the records or a checked answer. false = written by the language model. */
   instant?: boolean; link?: { label: string; to: string }; charts?: AiChartData[]
   actions?: AiAction[]
 }
 // Charts load with the first chart answer: Recharts stays out of the main bundle.
 const AiChart = lazy(() => import('./AiChart'))
-const ProjectKnowledge = lazy(() => import('./ProjectKnowledge'))
 
 const STUDENT_SUGGESTED = [
   'When is my next booking?',
@@ -34,14 +33,16 @@ const STUDENT_SUGGESTED = [
   'How do I get into the lab with my booking?',
 ]
 
-const SUGGESTED = [
-  'Weekly report',
-  'Monthly report',
-  'Which robot was used most?',
-  'What keeps repeating, and how do we fix it?',
-  'Who is inside the labs?',
-  'What should the technicians fix first today?',
-]
+const SUGGESTED = {
+  lab: ['Who is inside the lab now?', 'Which devices are offline?', 'How many parts are left?', 'What should be fixed first?',
+        'What keeps repeating, and how do we fix it?', 'Weekly report'],
+  project: ['How does the door check a person?', 'How are the screws counted?', 'What happens when the laptop disconnects?',
+            'Why can the assistant not move the robots?', 'How was the camera identity tested?'],
+}
+const INTRO = {
+  lab: 'Ask what is happening in the lab: people, devices, stock, bookings and problems.',
+  project: 'Ask how the Smart Lab works, why it was built this way and what was tested.',
+}
 
 /** Minimal rendering: paragraphs, "- " bullets and **bold** - no HTML from the model. */
 export function AiText({ text }: { text: string }) {
@@ -51,7 +52,7 @@ export function AiText({ text }: { text: string }) {
         ? <strong key={i} className="text-white">{part.slice(2, -2)}</strong> : part)
   const blocks = text.split(/\n{2,}/)
   return (
-    <div className="space-y-2 text-[13.5px] leading-relaxed text-slate-200">
+    <div className="space-y-2 text-[14.5px] leading-relaxed text-slate-100">
       {blocks.map((b, i) => {
         const lines = b.split('\n').filter(Boolean)
         if (lines.length && lines.every(l => /^\s*([-*•]|\d+[.)])\s+/.test(l))) {
@@ -65,34 +66,24 @@ export function AiText({ text }: { text: string }) {
   )
 }
 
-/** What to tell staff when the model is configured but cannot answer yet. */
-function SetupHint({ s }: { s: AiStatus }) {
-  if (!s.configured) {
-    return <EmptyState compact icon={<Bot size={18} />} title="AI assistant not set up"
-      detail="Free option: install Ollama (ollama.com) on this computer, run the two 'ollama pull' commands from docs/AI_ASSISTANT.md, and restart the portal. Everything else, including the priority list, works without it." />
-  }
-  if (!s.reachable) {
-    return <EmptyState compact icon={<Bot size={18} />} title="Local AI (Ollama) is not running"
-      detail="Start the Ollama app on the computer running the portal (install it from ollama.com if needed), then reload this page." />
-  }
-  return <EmptyState compact icon={<Bot size={18} />} title="AI model not downloaded yet"
-    detail={`In a terminal on that computer run: ${s.missing_models.map(m => `ollama pull ${m}`).join('  and  ')}`} />
-}
-
-export function AskTheLab({ mode = 'staff', fill = false, listen = false }: {
+export function AskTheLab({ mode = 'staff', source = 'lab', fill = false, listen = false }: {
   mode?: 'staff' | 'student'
+  /** Which source is asked first: the lab's records, or the project's checked answers and documents. */
+  source?: 'lab' | 'project'
   /** Fill the parent's height (the chat panel) instead of a fixed-height box. */
   fill?: boolean
   /** The chat bubble's instance answers 'smartlab:ask-lab' events (e.g. "Ask the lab about it" on Scan the lab). */
   listen?: boolean
 }) {
   const student = mode === 'student'
-  const [status, setStatus] = useState<AiStatus | null>(null)
   const [turns, setTurns] = useState<Turn[]>([])
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
+  const [waitFor, setWaitFor] = useState<string | null>(null)   // live vision has the graphics card: answers take longer
   const [error, setError] = useState('')
   const end = useRef<HTMLDivElement>(null)
+  const running = useRef<AbortController | null>(null)       // Stop, or leaving the page, ends the answer and frees the model
+  useEffect(() => () => running.current?.abort(), [])
   // Voice (2026-10-26): push to talk -> local Whisper -> the same question path; spoken questions get spoken answers.
   const [voice, setVoice] = useState<VoiceStatus | null>(null)
   const [vphase, setVphase] = useState<'idle' | 'recording' | 'transcribing'>('idle')
@@ -108,11 +99,6 @@ export function AskTheLab({ mode = 'staff', fill = false, listen = false }: {
     return () => window.clearInterval(t)
   }, [vphase])
 
-  useEffect(() => {
-    (student ? api.studentAiStatus() : api.aiStatus()).then(setStatus)
-      .catch(() => setStatus({ configured: false, provider: null, model: null, reachable: false,
-                               missing_models: [], questions_per_hour: 0 }))
-  }, [student])
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [turns, busy])
 
   const ask = async (question: string, spoken = false) => {
@@ -123,6 +109,9 @@ export function AskTheLab({ mode = 'staff', fill = false, listen = false }: {
     setTurns(t => [...t, { role: 'user', content: text }])
     setQ('')
     setBusy(true)
+    setWaitFor(null)
+    const stop = new AbortController()
+    running.current = stop
     let shown = false                                  // an answer bubble is on the page (text is arriving)
     try {
       // 2026-11-11: the text appears as it is written; the complete answer replaces it at the end.
@@ -130,20 +119,22 @@ export function AskTheLab({ mode = 'staff', fill = false, listen = false }: {
         const first = !shown
         shown = true
         setTurns(t => [...(first ? t : t.slice(0, -1)), { role: 'assistant', content: soFar }])
-      })
+      }, stop.signal, source, setWaitFor)
       const had = shown
-      setTurns(t => [...(had ? t.slice(0, -1) : t), { role: 'assistant', content: r.answer, tools: r.tools_used,
-                             instant: r.instant, link: r.link, charts: r.charts, actions: r.actions }])
+      setTurns(t => [...(had ? t.slice(0, -1) : t), {
+        role: 'assistant', content: r.answer, instant: r.instant !== false, link: r.link, charts: r.charts, actions: r.actions,
+        details: r.details, limitations: r.limitations, sources: r.sources, freshness: r.freshness, intent: r.intent,
+        suggested_followup: r.suggested_followup, suggestions: r.suggestions, route: r.route }])
       if (spoken) {
         setSpeaking(true)
-        void speak(spokenSummary(r.answer), !!voice?.tts).then(how => { if (how !== 'browser') setSpeaking(false) })
+        void speak(spokenSummary(spokenText(r)), !!voice?.tts).then(how => { if (how !== 'browser') setSpeaking(false) })
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'The assistant could not answer.')
+      if (!stop.signal.aborted) setError(e instanceof Error ? e.message : 'The assistant could not answer.')
       const had = shown
       setTurns(t => t.slice(0, had ? -2 : -1))
       setQ(text)
-    } finally { setBusy(false) }
+    } finally { setBusy(false); running.current = null }
   }
   const submit = (e: FormEvent) => { e.preventDefault(); ask(q) }
   const finishRecording = async () => {
@@ -190,26 +181,20 @@ export function AskTheLab({ mode = 'staff', fill = false, listen = false }: {
     return () => window.removeEventListener('smartlab:ask-lab', on)
   }, [listen])
 
-  if (status === null) return <Skeleton className="h-40" />
-  // Without a working model the chat still answers the common questions
-  // instantly from the records; only open-ended ones need the model.
-  const ready = status.configured && status.reachable && status.missing_models.length === 0
+  // The window opens at once: records and checked answers need no language model, and an answer that would need one says
+  // so itself when the model does not run.
   return (
     <div className={`flex flex-col ${fill ? 'h-full min-h-0 text-[14.5px]' : ''}`}>
-      <div className={`${fill ? 'flex-1 min-h-0' : 'max-h-[420px]'} overflow-y-auto space-y-3 pr-1`}>
-        {!ready && turns.length === 0 && (student
-          ? <p className="text-[12px] text-warn-soft">The AI model is offline: the suggested questions
-              below still answer instantly.</p>
-          : <SetupHint s={status} />)}
+      <div role="log" aria-label="Answers" aria-live="polite" aria-busy={busy}
+           className={`${fill ? 'flex-1 min-h-0' : 'max-h-[420px]'} overflow-y-auto space-y-3 pr-1`}>
         {turns.length === 0 && (
           <div className="space-y-2">
-            <p className="text-[12.5px] text-slate-400">{student
-              ? 'Ask about your bookings, your reports, or which labs are free.'
-              : "Ask about usage, access, devices or maintenance. Answers are computed from the portal's own records."}</p>
+            <p className="text-[14px] text-slate-300">{student
+              ? 'Ask about your bookings, your reports or how the lab works.' : INTRO[source]}</p>
             <div className="flex flex-wrap gap-2">
-              {(student ? STUDENT_SUGGESTED : SUGGESTED).map(s => (
+              {(student ? STUDENT_SUGGESTED : SUGGESTED[source]).map(s => (
                 <button key={s} onClick={() => ask(s)} disabled={busy}
-                  className="text-left text-[12.5px] px-3 py-1.5 rounded-lg border border-ink-600 bg-ink-800/50
+                  className="text-left text-[13.5px] px-3 py-1.5 rounded-lg border border-ink-600 bg-ink-800/50
                              text-slate-300 hover:text-white hover:border-accent-400/50">{s}</button>))}
             </div>
           </div>)}
@@ -224,6 +209,7 @@ export function AskTheLab({ mode = 'staff', fill = false, listen = false }: {
               <Sparkles size={14} /></span>
             <div className="min-w-0 flex-1 rounded-xl rounded-tl-sm border border-ink-600/70 bg-ink-800/40 px-3.5 py-2.5">
               <AiText text={t.content} />
+              <AnswerExtras a={t} busy={busy} onAsk={i === turns.length - 1 ? q => void ask(q) : undefined} />
               {!!t.actions?.length && <ActionButtons actions={t.actions}
                 onDone={msg => setTurns(ts => [...ts, { role: 'assistant', content: msg, instant: true }])} />}
               {!!t.charts?.length && (
@@ -237,44 +223,40 @@ export function AskTheLab({ mode = 'staff', fill = false, listen = false }: {
                 // target="_blank" link, which opens with noopener) gives the new
                 // tab a copy of this tab's sign-in, so it does not ask again.
                 <a href={t.link.to} onClick={e => { e.preventDefault(); window.open(t.link!.to, '_blank') }}
-                  className="mt-2 inline-flex items-center gap-1 text-[12.5px] text-accent-300 hover:text-accent-200">
+                  className="mt-2 inline-flex items-center gap-1 text-[13.5px] text-accent-300 hover:text-accent-200">
                   {t.link.label} <ArrowUpRight size={13} /></a>
               ) : (
                 <Link to={t.link.to}
-                  className="mt-2 inline-flex items-center gap-1 text-[12.5px] text-accent-300 hover:text-accent-200">
+                  className="mt-2 inline-flex items-center gap-1 text-[13.5px] text-accent-300 hover:text-accent-200">
                   {t.link.label} <ArrowUpRight size={13} /></Link>))}
-              <Feedback question={turns[i - 1]?.content ?? ''} answer={t.content} route={t.instant ? 'instant' : 'model'}
-                        intent={t.tools?.[0] ?? null} />
-              {t.instant ? (
-                <div className="mt-2 text-[11px] text-slate-500 inline-flex items-center gap-1 ml-2">
-                  <Zap size={11} className="text-ok-soft" /> Instant, from the records</div>
-              ) : !!t.tools?.length && (
-                <div className="mt-2 text-[11px] text-slate-500">
-                  Checked: {Array.from(new Set(t.tools)).map(x => x.replace(/^get_|^list_/, '').replace(/_/g, ' ')).join(', ')}
-                </div>)}
+              {t.instant != null && <AnswerFoot a={t}>
+                <Feedback question={turns[i - 1]?.content ?? ''} answer={t.content} route={t.instant ? 'instant' : 'model'}
+                          intent={t.intent ?? null} /></AnswerFoot>}
             </div>
           </div>))}
-        {busy && <div className="flex items-center gap-2 text-[12.5px] text-slate-400">
-          <Spinner inline /> Looking at the records…</div>}
+        {busy && <div className="flex items-center gap-2 text-[13.5px] text-slate-400">
+          <Spinner inline /> {waitText(waitFor)}
+          <button type="button" onClick={() => running.current?.abort()}
+                  className="ml-1 inline-flex items-center gap-1 text-slate-400 hover:text-white"><Square size={11} /> Stop</button></div>}
         <div ref={end} />
       </div>
-      {error && <div className="mt-2 text-[12.5px] text-bad-soft flex items-center gap-1.5">
+      {error && <div className="mt-2 text-[13.5px] text-bad-soft flex items-center gap-1.5">
         <TriangleAlert size={13} />{error}</div>}
-      {vphase !== 'idle' && <div className="mt-2 flex items-center gap-2 text-[12.5px]" role="status">
+      {vphase !== 'idle' && <div className="mt-2 flex items-center gap-2 text-[13.5px]" role="status">
         {vphase === 'recording'
           ? <><span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
               <span className="text-slate-200">Listening… {(recMs / 1000).toFixed(0)} / {MAX_RECORD_MS / 1000} s - press the mic again when done</span>
               <button type="button" className="ml-auto text-slate-400 hover:text-white" onClick={() => { rec.current?.cancel(); rec.current = null; setVphase('idle') }}>Cancel</button></>
-          : <><Spinner inline /><span className="text-slate-300">Turning speech into text (on this laptop)…</span></>}
+          : <><Spinner inline /><span className="text-slate-300">Turning speech into text…</span></>}
       </div>}
       {speaking && <button type="button" onClick={() => { stopSpeaking(); setSpeaking(false) }}
-        className="mt-2 self-start text-[12px] text-slate-400 hover:text-white inline-flex items-center gap-1"><VolumeX size={13} /> Stop speaking</button>}
+        className="mt-2 self-start text-[13px] text-slate-400 hover:text-white inline-flex items-center gap-1"><VolumeX size={13} /> Stop speaking</button>}
       <form onSubmit={submit} className="mt-3 flex gap-2">
         <input value={q} onChange={e => setQ(e.target.value)} maxLength={1000} disabled={busy}
-          placeholder={vphase === 'recording' ? 'Listening…' : student ? 'Ask about your bookings…' : 'Ask the lab…'}
+          placeholder={vphase === 'recording' ? 'Listening…' : student ? 'Ask about your bookings…' : source === 'project' ? 'Ask about the project…' : 'Ask the lab…'}
           aria-label="Question for the AI assistant" className="input flex-1" />
         {micOn && <button type="button" aria-label={vphase === 'recording' ? 'Stop and send' : 'Ask by voice'}
-          title={vphase === 'recording' ? 'Stop and send' : 'Ask by voice (push to talk)'}
+          title={vphase === 'recording' ? 'Stop and send' : 'Ask by voice. Your voice stays on this laptop and is not kept.'}
           disabled={busy || vphase === 'transcribing'}
           onClick={() => vphase === 'recording' ? void finishRecording() : void startRecording()}
           className={`grid place-items-center w-11 rounded-xl border ${vphase === 'recording'
@@ -283,13 +265,6 @@ export function AskTheLab({ mode = 'staff', fill = false, listen = false }: {
         <button type="submit" className="btn-primary" disabled={busy || q.trim().length < 2}>
           <Send size={15} /><span className="hidden sm:inline">Ask</span></button>
       </form>
-      <p className="mt-2 text-[11px] text-slate-500">
-        {student
-          ? 'It only sees your own bookings and reports. It cannot book, cancel or open doors.'
-          : 'Read-only: the assistant cannot change bookings, issues or doors. Check important figures on the charts.'}
-        {status.provider === 'ollama' && ` Runs on a free local model (${status.model}).`}
-        {micOn && <> <Volume2 size={11} className="inline" /> Voice runs on this laptop ({voice?.model}); recordings are not kept.</>}
-      </p>
     </div>
   )
 }
@@ -356,10 +331,8 @@ export function PriorityList({ limit = 5, withSummary = true }: { limit?: number
 }
 
 /**
- * Chat bubble on every page. Staff get the lab assistant (with setup hints
- * if the model is not ready); students get their helper, and see no bubble
- * at all while no AI is set up. The panel stays mounted when closed so the
- * conversation survives navigation.
+ * Chat bubble on every page: staff get both tabs, students their helper. The
+ * panel stays mounted when closed so the conversation survives navigation.
  */
 const OPEN_CHAT = 'smartlab:open-chat'
 /** Open the chat panel from anywhere (e.g. the sidebar button). */
@@ -402,6 +375,32 @@ export function ChatBubble() {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
+  }, [open])
+
+  // The keyboard goes into the window when it opens and back to where it was when it closes. On a touch screen the
+  // window itself gets the focus: the question field would push up the on-screen keyboard.
+  const panel = useRef<HTMLDivElement>(null)
+  const bubble = useRef<HTMLButtonElement>(null)
+  const cameFrom = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!open) return
+    cameFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    // A hidden element takes no focus, and on a slow phone the window may still be hidden: try until it holds, 1 s at most.
+    let tries = 0
+    const t = window.setInterval(() => {
+      const box = panel.current
+      if (!box || box.contains(document.activeElement) || ++tries > 12) { window.clearInterval(t); return }
+      const fields = Array.from(box.querySelectorAll<HTMLInputElement>('form input:not([disabled])'))
+      const field = window.matchMedia('(pointer: coarse)').matches ? null : fields.find(f => f.offsetParent !== null)
+      ;(field ?? box).focus({ preventScroll: true })
+    }, 80)
+    return () => {
+      window.clearInterval(t)
+      const now = document.activeElement
+      if (now && now !== document.body && !panel.current?.contains(now)) return      // the person is already somewhere else
+      const back = cameFrom.current
+      ;(back && back !== document.body && back.isConnected ? back : bubble.current)?.focus({ preventScroll: true })
+    }
   }, [open])
 
   // The bubble / sidebar button opens the LAUNCHER first (staff): ask the lab, ask the project, scan with the
@@ -447,17 +446,12 @@ export function ChatBubble() {
                          ? 'top-4 bottom-24 left-4 right-4 sm:top-8 sm:left-[max(2rem,calc(50vw-36rem))] sm:right-[max(2rem,calc(50vw-36rem))]'
                          : 'top-20 bottom-24 right-4 sm:right-6 w-[calc(100vw-2rem)] sm:w-[min(760px,calc(100vw-3rem))]'}
                        ${open ? 'opacity-100 scale-100' : 'invisible opacity-0 scale-90 pointer-events-none'}`}
-           role="dialog" aria-label="AI assistant" aria-hidden={!open}>
+           ref={panel} tabIndex={-1} style={{ outline: 'none' }} role="dialog" aria-label="AI assistant" aria-hidden={!open}>
         <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-ink-600/70">
           <span className="grid place-items-center w-9 h-9 rounded-xl bg-violet-500/15 text-violet-300">
             <Sparkles size={17} /></span>
           <div className="flex-1 min-w-0">
-            <div className="text-[16px] font-semibold text-white">
-              {staff ? (mode === 'project' ? 'Project knowledge' : 'Ask the lab') : 'Ask Smart Lab'}</div>
-            <div className="text-[12px] text-slate-400">
-              {staff ? (mode === 'project' ? 'The Smart Lab project: documents, code, history - with sources'
-                                           : 'Answers from the portal’s own records')
-                     : 'Your bookings, reports and free labs'}</div>
+            <div className="text-[17px] font-semibold text-white">Ask Smart Lab</div>
           </div>
           <button onClick={toggleSize} aria-label={size === 'full' ? 'Smaller' : 'Full screen'}
                   title={size === 'full' ? 'Smaller' : 'Full screen'}
@@ -471,11 +465,12 @@ export function ChatBubble() {
           <div className="flex gap-1 mb-3 p-1 rounded-lg bg-ink-800/60 self-start" role="tablist">
             {(['lab', 'project'] as const).map(m => (
               <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
-                className={`px-3 py-1 rounded-md text-[12.5px] ${mode === m ? 'bg-ink-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+                className={`px-3 py-1.5 rounded-md text-[13.5px] ${mode === m ? 'bg-ink-600 text-white' : 'text-slate-400 hover:text-white'}`}>
                 {m === 'lab' ? 'Lab data' : 'Project knowledge'}</button>))}
           </div>)}
         <div className="flex-1 min-h-0">
-          {staff && mode === 'project' && <Suspense fallback={<Spinner />}><ProjectKnowledge /></Suspense>}
+          {/* Both stay mounted: each tab keeps its own conversation. */}
+          {staff && <div className={`h-full min-h-0 ${mode === 'project' ? '' : 'hidden'}`}><AskTheLab source="project" fill /></div>}
           {/* Always mounted (hidden on the project tab) so a question sent from elsewhere is never lost. */}
           <div className={`h-full min-h-0 ${staff && mode === 'project' ? 'hidden' : ''}`}>
             <AskTheLab mode={staff ? 'staff' : 'student'} fill listen /></div>
@@ -486,25 +481,25 @@ export function ChatBubble() {
         <div className="fixed z-[61] bottom-24 right-4 sm:right-6 w-[min(320px,calc(100vw-2rem))] card pop p-2 shadow-2xl"
              role="menu" aria-label="AI assistant">
           <div className="flex items-center gap-2 px-3 pt-1.5 pb-2 mb-1 border-b border-ink-600/70">
-            <span className="text-[12px] text-slate-400 flex-1">Opens {size === 'full' ? 'full screen' : 'as a side panel'}</span>
-            <button type="button" onClick={toggleSize} aria-pressed={size === 'full'}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] border ${size === 'full'
+            <span className="text-[15px] font-semibold text-white flex-1">Ask Smart Lab</span>
+            <button type="button" onClick={toggleSize} aria-pressed={size === 'full'} title={size === 'full' ? 'Opens full screen' : 'Opens as a side panel'}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12.5px] border ${size === 'full'
                       ? 'border-violet-400/60 text-violet-200 bg-violet-500/15' : 'border-ink-600 text-slate-300 hover:text-white'}`}>
               {size === 'full' ? <Minimize2 size={13} /> : <Maximize2 size={13} />}{size === 'full' ? 'Smaller' : 'Enlarge'}</button>
           </div>
-          {([['lab', <Bot size={17} key="i" />, 'Ask the lab', 'Live and recorded lab data'],
-             ['project', <BookOpen size={17} key="i" />, 'Ask the project', 'Design, code, wiring - with sources'],
-             ['scan', <ScanLine size={17} key="i" />, 'Scan the lab', 'Phone camera: point at a marker, see live state'],
-             ['talk', <Mic size={17} key="i" />, 'Talk', 'Push to talk, spoken answers']] as const).map(([k, icon, t, d]) => (
+          {([['lab', <Bot size={17} key="i" />, 'Lab data', 'What is happening now'],
+             ['project', <BookOpen size={17} key="i" />, 'Project knowledge', 'How it works and what was tested'],
+             ['scan', <ScanLine size={17} key="i" />, 'Scan the lab', 'Point the phone camera at a device'],
+             ['talk', <Mic size={17} key="i" />, 'Talk', 'Ask and listen']] as const).map(([k, icon, t, d]) => (
             <button key={k} role="menuitem" onClick={() => pick(k)}
                     className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-ink-700/60">
               <span className="grid place-items-center w-9 h-9 rounded-lg bg-violet-500/15 text-violet-300">{icon}</span>
-              <span><span className="block text-[14px] text-white">{t}</span><span className="block text-[11.5px] text-slate-400">{d}</span></span>
+              <span><span className="block text-[14.5px] text-white">{t}</span><span className="block text-[13px] text-slate-400">{d}</span></span>
             </button>))}
         </div>
       </>}
       <button onClick={() => { if (open) setOpen(false); else if (staff) setLauncher(l => !l); else setOpen(true) }}
-        aria-label={open ? 'Close assistant' : 'Open AI assistant'}
+        ref={bubble} aria-label={open ? 'Close assistant' : 'Open AI assistant'}
         className="fixed z-[62] bottom-5 right-4 sm:right-6 w-14 h-14 rounded-full grid place-items-center
                    bg-gradient-to-br from-accent-500 to-violet-500 text-white shadow-lg
                    hover:scale-105 transition-transform">
@@ -524,10 +519,10 @@ function Feedback({ question, answer, route, intent }: { question: string; answe
     api.aiFeedback({ question, answer: answer.slice(0, 8000), rating, route, intent }).catch(() => setSent(null))
   }
   return (
-    <span className="float-right ml-2 inline-flex items-center gap-1 text-slate-500" aria-label="Rate this answer">
-      {sent ? <span className="text-[11px]">{sent === 'up' ? 'Thanks' : 'Noted - it helps us fix this'}</span> : <>
-        <button type="button" title="Good answer" aria-label="Good answer" onClick={() => send('up')} className="p-1 hover:text-ok-soft"><ThumbsUp size={12} /></button>
-        <button type="button" title="Wrong or unhelpful" aria-label="Wrong or unhelpful" onClick={() => send('down')} className="p-1 hover:text-bad-soft"><ThumbsDown size={12} /></button></>}
+    <span className="shrink-0 inline-flex items-center gap-1 text-slate-500" aria-label="Rate this answer">
+      {sent ? <span className="text-[12px]">Thanks</span> : <>
+        <button type="button" title="Good answer" aria-label="Good answer" onClick={() => send('up')} className="p-1 hover:text-ok-soft"><ThumbsUp size={14} /></button>
+        <button type="button" title="Wrong or unhelpful" aria-label="Wrong or unhelpful" onClick={() => send('down')} className="p-1 hover:text-bad-soft"><ThumbsDown size={14} /></button></>}
     </span>)
 }
 

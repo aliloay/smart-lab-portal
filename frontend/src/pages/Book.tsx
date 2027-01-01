@@ -231,8 +231,7 @@ export default function Book() {
 
   return (
     <div className="max-w-5xl mx-auto">
-      <PageHeader eyebrow="Reservation" title={staff && forUser ? 'Create booking for user' : 'Book a laboratory'}
-        sub="A confirmed booking issues an access credential that is valid only for that laboratory, only inside your window." />
+      <PageHeader eyebrow="Reservation" title={staff && forUser ? 'Create booking for user' : 'Book a laboratory'} />
 
       <Stepper step={step} />
 
@@ -287,8 +286,7 @@ export default function Book() {
 
               {step === 1 && (
                 <div>
-                  <StepTitle icon={<Calendar size={16} />} title="Which day?"
-                    sub="The bar under each day shows how much of it is already reserved." />
+                  <StepTitle icon={<Calendar size={16} />} title="Which day?" sub="Bar = already reserved" />
                   <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 mb-5">
                     {nextDays(14).map(d => {
                       const load = dayLoad(fortnight, d.value)
@@ -297,9 +295,9 @@ export default function Book() {
                           className={`rounded-xl border px-2 py-2.5 text-center transition-all ${date === d.value
                             ? 'border-accent-400 bg-accent-500/15 text-white'
                             : 'border-ink-600 bg-ink-900/40 text-slate-300 hover:border-ink-400'}`}>
-                          <div className="text-[10.5px] uppercase tracking-wide text-slate-400">{d.weekday}</div>
+                          <div className="text-[11.5px] uppercase tracking-wide text-slate-400">{d.weekday}</div>
                           <div className="font-display text-lg font-semibold">{d.day}</div>
-                          <div className="text-[10.5px] text-slate-400">{d.month}</div>
+                          <div className="text-[11.5px] text-slate-400">{d.month}</div>
                           <div className="mt-1.5 h-1 rounded-full bg-ink-700 overflow-hidden">
                             <div className={`h-full ${load > .75 ? 'bg-warn' : 'bg-accent-400'}`}
                                  style={{ width: `${load * 100}%` }} />
@@ -408,8 +406,7 @@ export default function Book() {
 
               {step === 3 && (
                 <div>
-                  <StepTitle icon={<FileText size={16} />} title="What is it for?"
-                    sub="Optional, but it helps staff plan the laboratory." />
+                  <StepTitle icon={<FileText size={16} />} title="What is it for?" sub="Optional" />
                   <div className="flex gap-2 flex-wrap mb-3">
                     {PURPOSES.map(p => (
                       <button key={p} onClick={() => setReason(p)}
@@ -440,8 +437,7 @@ export default function Book() {
 
               {step === 4 && lab && win && (
                 <div>
-                  <StepTitle icon={<Boxes size={16} />} title="What will you need?"
-                    sub="Choose None in any group to skip it." />
+                  <StepTitle icon={<Boxes size={16} />} title="What will you need?" sub="Optional" />
                   <BookingEquipment labId={lab.id} start={win.start} end={win.end}
                                     value={equipment} onChange={setEquipment} onOptions={setEquipOpts} />
                 </div>

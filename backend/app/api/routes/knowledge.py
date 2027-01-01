@@ -1,23 +1,23 @@
 """
-Project knowledge (admins and lab staff only): the portal's window onto the local
-knowledge agent on this laptop (tools/knowledge/serve.py, 127.0.0.1:5199, reached from the
-container as host.docker.internal). The agent answers from the project's documents, code,
-history, with citations. It is read-only: it never touches the
-database, devices or n8n. If the service is not running the portal says so; nothing else
-in the portal depends on it.
+Project knowledge (admins and lab staff only). Since 29 Dec 2026 the answers come from the same engine as "Lab data"
+(services/assistant): checked answers first, then passages of the project's documents, and the records of the lab when the
+question is about now. The knowledge service on this laptop (tools/knowledge/serve.py, 127.0.0.1:5199, reached from the
+container as host.docker.internal) searches the documents. It is read-only: it never touches the database, devices or
+n8n. If it is not running, the checked answers and the records still answer.
 """
 from __future__ import annotations
 
-import json
-
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from app.api.deps import require_staff
+from app.api.routes.ai import Turn, _limit, _stream
 from app.core.config import settings
+from app.db.session import get_db
 from app.models import User
+from app.services.assistant import service
 
 router = APIRouter(prefix="/knowledge", tags=["project knowledge (staff)"])
 
@@ -42,29 +42,13 @@ def knowledge_status(_: User = Depends(require_staff)):
 
 class Ask(BaseModel):
     question: str = Field(min_length=2, max_length=600)
-    route: str | None = Field(default=None, pattern="^(lookup|answer|investigate)$")
+    history: list[Turn] = Field(default_factory=list, max_length=20)
+    route: str | None = Field(default=None, pattern="^(lookup|answer|investigate)$")    # older callers send it; the engine decides itself
 
 
 @router.post("/ask")
-def knowledge_ask(req: Ask, user: User = Depends(require_staff)):
-    """Streams the agent's events (NDJSON): meta, step, sources, token, done."""
-    headers = _headers()
-    url = settings.KB_SERVICE_URL.rstrip("/") + "/ask"
-
-    def stream():
-        try:
-            with httpx.stream("POST", url, headers=headers, json=req.model_dump(),
-                              timeout=httpx.Timeout(240, connect=3)) as r:
-                if r.status_code != 200:
-                    yield json.dumps({"type": "done", "status": "failed",
-                                      "error": f"knowledge service answered {r.status_code}"}) + "\n"
-                    return
-                for line in r.iter_lines():
-                    if line:
-                        yield line + "\n"
-        except httpx.HTTPError:
-            yield json.dumps({"type": "done", "status": "failed",
-                              "error": "The knowledge service is not running on this laptop (launch.bat starts it)."}) + "\n"
-
-    return StreamingResponse(stream(), media_type="application/x-ndjson",
-                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+def knowledge_ask(req: Ask, db: Session = Depends(get_db), user: User = Depends(require_staff)):
+    """One JSON object per line: token... while the local model writes, then done with the whole answer, its sources
+    (plain titles), their age and what the answer cannot promise. No search steps and no file names."""
+    events = service.stream(db, user, req.question, mode="project", history=req.history, limit=lambda: _limit(db, user))
+    return _stream({**e, "type": "done", "status": "completed"} if e["type"] == "final" else e for e in events)

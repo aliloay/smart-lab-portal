@@ -22,9 +22,10 @@ def _pinned_models(monkeypatch):
     (2026-10-19 the lab moved both assistants to qwen2.5:1.5b on the GPU and these tests broke)."""
     monkeypatch.setattr(settings, "OLLAMA_MODEL", "qwen2.5:3b")
     monkeypatch.setattr(settings, "OLLAMA_STUDENT_MODEL", "qwen2.5:1.5b")
+    monkeypatch.setattr(settings, "AI_WRITER_MODEL", "qwen2.5:1.5b")
     monkeypatch.setattr(settings, "OLLAMA_CPU_ONLY", False)
     monkeypatch.setattr(settings, "OLLAMA_GPU_POLICY", "gpu")
-    ai._gate_cache.update(at=0.0)
+    ai._gate_cache.update(at=0.0, good=-1e9)
 
 
 class FakeOllama:
@@ -144,20 +145,29 @@ def test_student_context_is_private(db, alice, bob, lab, now):
 
 
 def test_student_endpoint(client, db, alice, lab, ollama, monkeypatch):
-    fake = ollama([{"role": "assistant", "content": "You have no bookings."}] * 3)
+    """2026-12-29: checked answers need no model and never count; the model writes only from facts a student may see."""
+    from app.services.assistant import evidence
+    ollama([])
+    calls = []
+
+    def fake(model, messages, num_predict=None):
+        calls.append((model, messages))
+        yield from ["The zebra poster hangs ", "next to the window."]
+    monkeypatch.setattr(ai, "_ollama_stream", fake)
+    monkeypatch.setattr(evidence, "gather", lambda ctx, a, without=None: [evidence.Fact("Poster guide", "documented", None, "The zebra poster hangs next to the window.")])
     monkeypatch.setattr(settings, "AI_STUDENT_QUESTIONS_PER_HOUR", 2)
     h = auth_headers(client, alice.email)
     st = client.get("/api/ai/student/status", headers=h).json()
     assert st["configured"] and st["model"] == "qwen2.5:1.5b"
-    for _ in range(2):
-        r = client.post("/api/ai/student/ask", headers=h,
-                        json={"question": "how does the door entry work?"})
-        assert r.status_code == 200 and r.json()["answer"] == "You have no bookings."
-    assert client.post("/api/ai/student/ask", headers=h,
-                       json={"question": "again?"}).status_code == 429
-    body = fake.bodies[0]
-    assert body["model"] == "qwen2.5:1.5b" and "tools" not in body
-    assert alice.full_name in body["messages"][0]["content"]
+    r = client.post("/api/ai/student/ask", headers=h, json={"question": "how does the door entry work?"})
+    assert r.status_code == 200 and r.json()["instant"] and "Two steps at the door" in r.json()["answer"] and not calls
+    for q in ("Which poster shows a zebra?", "Is there a poster of a zebra?"):
+        r = client.post("/api/ai/student/ask", headers=h, json={"question": q})
+        assert r.status_code == 200 and r.json()["answer"] == "The zebra poster hangs next to the window." and not r.json()["instant"]
+    assert client.post("/api/ai/student/ask", headers=h, json={"question": "Whose zebra is on the poster?"}).status_code == 429
+    assert client.post("/api/ai/student/ask", headers=h, json={"question": "how does the door entry work?"}).status_code == 200      # not counted
+    model, messages = calls[0]
+    assert model == "qwen2.5:1.5b" and alice.full_name not in str(messages) and alice.email not in str(messages)      # nothing personal in the prompt
     # Students still cannot use the staff assistant.
     assert client.post("/api/ai/ask", headers=h,
                        json={"question": "how busy?"}).status_code == 403
@@ -168,8 +178,10 @@ def test_student_helper_can_be_disabled(client, alice, ollama, monkeypatch):
     monkeypatch.setattr(settings, "AI_STUDENT_ENABLED", False)
     h = auth_headers(client, alice.email)
     assert client.get("/api/ai/student/status", headers=h).json()["configured"] is False
-    assert client.post("/api/ai/student/ask", headers=h,
-                       json={"question": "hi there"}).status_code == 503
+    monkeypatch.setattr(ai, "_ollama_stream", lambda *a, **k: pytest.fail("the model was asked"))
+    r = client.post("/api/ai/student/ask", headers=h, json={"question": "Does the zebra poster hang next to a window?"})
+    assert r.status_code == 200 and r.json()["route"] == "CANNOT_CONFIRM"            # records and checked answers only
+    assert client.post("/api/ai/student/ask", headers=h, json={"question": "how does the door entry work?"}).json()["instant"]
 
 
 def test_student_helper_sends_the_guide_and_the_students_own_data(db, alice, ollama):
@@ -328,7 +340,7 @@ def _gate(monkeypatch, reply):
     monkeypatch.setattr(ai.httpx, "get", get)
     monkeypatch.setattr(settings, "KB_SERVICE_KEY", "k")
     monkeypatch.setattr(settings, "OLLAMA_GPU_POLICY", "auto")
-    ai._gate_cache.update(at=0.0)
+    ai._gate_cache.update(at=0.0, good=-1e9)
     return calls
 
 
@@ -343,6 +355,19 @@ def test_auto_policy_unreachable_gate_means_cpu(monkeypatch):
     _gate(monkeypatch, httpx.ConnectError("down"))
     assert ai.cpu_now() is True
     assert "not reachable" in ai.gpu_gate()["reason"]
+
+
+def test_one_slow_moment_is_not_a_missing_gate(monkeypatch):
+    """The gate said "graphics card" a moment ago and does not answer once: the answer stays where it was (the gate itself takes
+    the model off the card when a camera starts). After a few seconds without the gate: processor (30 Dec 2026)."""
+    _gate(monkeypatch, {"device": "gpu", "reason": "cameras idle for 130 s"})
+    assert ai.cpu_now() is False
+    monkeypatch.setattr(ai.httpx, "get", lambda *a, **k: (_ for _ in ()).throw(httpx.ReadTimeout("slow")))
+    ai._gate_cache["at"] -= 3
+    assert ai.cpu_now() is False
+    ai._gate_cache["at"] -= 3
+    ai._gate_cache["good"] -= ai.GATE_GRACE_S + 1
+    assert ai.cpu_now() is True
 
 
 def test_gate_is_asked_at_most_every_five_seconds(monkeypatch):
@@ -366,7 +391,7 @@ def test_answer_options_follow_the_gate(db, monkeypatch, ollama):
         request=httpx.Request("GET", url)))
     ai.ask(db, "q")
     assert fake.bodies[-1]["options"].get("num_gpu") == 0          # cameras busy: processor
-    ai._gate_cache.update(at=0.0)
+    ai._gate_cache.update(at=0.0, good=-1e9)
     monkeypatch.setattr(ai.httpx, "get", lambda url, headers=None, timeout=None: httpx.Response(
         200, json={"device": "gpu"} if url.endswith("/gpu-gate") else {"models": [{"name": "qwen2.5:3b"}, {"name": "qwen2.5:1.5b"}]},
         request=httpx.Request("GET", url)))

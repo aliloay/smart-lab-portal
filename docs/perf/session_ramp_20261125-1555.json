@@ -1,0 +1,300 @@
+{
+ "base": "http://127.0.0.1:8100/api",
+ "levels": [
+  {
+   "sessions": 1,
+   "seconds": 45.0,
+   "logins_ok": 1,
+   "login_p95_ms": 120.6,
+   "page_loads": 11,
+   "requests": 28,
+   "errors": 0,
+   "error_rate": 0.0,
+   "codes": {
+    "200": 28
+   },
+   "page_ms": {
+    "p50": 47.6,
+    "p95": 1749.1,
+    "p99": 1749.1
+   },
+   "req_ms": {
+    "p50": 31.4,
+    "p95": 239.1,
+    "p99": 1748.8
+   },
+   "req_per_s": 0.6,
+   "cpu_mean_pct": {
+    "smart-lab-portal-db-1": 2.9
+   },
+   "mem_max_pct": {
+    "smart-lab-portal-db-1": 2.43
+   },
+   "slowest_endpoints": [
+    [
+     "/analytics/anomalies",
+     1748.8,
+     2
+    ],
+    [
+     "/analytics/system",
+     239.1,
+     2
+    ],
+    [
+     "/summary",
+     187.1,
+     2
+    ],
+    [
+     "/access-events",
+     103.7,
+     2
+    ],
+    [
+     "/system/health",
+     102.8,
+     2
+    ],
+    [
+     "/users",
+     77.9,
+     2
+    ],
+    [
+     "/analytics/operations",
+     73.9,
+     1
+    ],
+    [
+     "/labs/environment/all",
+     47.4,
+     1
+    ]
+   ],
+   "stable": true
+  },
+  {
+   "sessions": 10,
+   "seconds": 45.0,
+   "logins_ok": 10,
+   "login_p95_ms": 1237.3,
+   "page_loads": 114,
+   "requests": 304,
+   "errors": 0,
+   "error_rate": 0.0,
+   "codes": {
+    "200": 294,
+    "403": 10
+   },
+   "page_ms": {
+    "p50": 22.3,
+    "p95": 135.6,
+    "p99": 341.9
+   },
+   "req_ms": {
+    "p50": 33.3,
+    "p95": 131.4,
+    "p99": 193.0
+   },
+   "req_per_s": 6.8,
+   "cpu_mean_pct": {
+    "smart-lab-portal-db-1": 2.7
+   },
+   "mem_max_pct": {
+    "smart-lab-portal-db-1": 2.47
+   },
+   "slowest_endpoints": [
+    [
+     "/reliability/briefing",
+     342.1,
+     2
+    ],
+    [
+     "/access-events",
+     341.4,
+     20
+    ],
+    [
+     "/analytics/system",
+     216.8,
+     1
+    ],
+    [
+     "/devices",
+     188.1,
+     15
+    ],
+    [
+     "/security/events",
+     171.9,
+     1
+    ],
+    [
+     "/monitor",
+     152.2,
+     5
+    ],
+    [
+     "/issues/summary",
+     136.5,
+     15
+    ],
+    [
+     "/issues",
+     132.1,
+     27
+    ]
+   ],
+   "stable": true
+  },
+  {
+   "sessions": 30,
+   "seconds": 45.0,
+   "logins_ok": 30,
+   "login_p95_ms": 3086.3,
+   "page_loads": 338,
+   "requests": 883,
+   "errors": 0,
+   "error_rate": 0.0,
+   "codes": {
+    "200": 847,
+    "403": 36
+   },
+   "page_ms": {
+    "p50": 25.2,
+    "p95": 141.2,
+    "p99": 319.8
+   },
+   "req_ms": {
+    "p50": 31.6,
+    "p95": 149.0,
+    "p99": 297.9
+   },
+   "req_per_s": 19.6,
+   "cpu_mean_pct": {
+    "smart-lab-portal-db-1": 5.3
+   },
+   "mem_max_pct": {
+    "smart-lab-portal-db-1": 2.44
+   },
+   "slowest_endpoints": [
+    [
+     "/analytics/anomalies",
+     2520.0,
+     2
+    ],
+    [
+     "/security/events",
+     450.5,
+     5
+    ],
+    [
+     "/monitor",
+     369.1,
+     15
+    ],
+    [
+     "/analytics/system",
+     329.2,
+     2
+    ],
+    [
+     "/access-events",
+     266.2,
+     53
+    ],
+    [
+     "/devices",
+     209.2,
+     28
+    ],
+    [
+     "/security/cameras",
+     202.5,
+     15
+    ],
+    [
+     "/issues",
+     174.5,
+     86
+    ]
+   ],
+   "stable": true
+  },
+  {
+   "sessions": 50,
+   "seconds": 45.0,
+   "logins_ok": 50,
+   "login_p95_ms": 4342.6,
+   "page_loads": 544,
+   "requests": 1502,
+   "errors": 0,
+   "error_rate": 0.0,
+   "codes": {
+    "200": 1442,
+    "403": 60
+   },
+   "page_ms": {
+    "p50": 34.7,
+    "p95": 266.7,
+    "p99": 573.7
+   },
+   "req_ms": {
+    "p50": 40.4,
+    "p95": 242.2,
+    "p99": 420.1
+   },
+   "req_per_s": 33.4,
+   "cpu_mean_pct": {
+    "smart-lab-portal-db-1": 4.5
+   },
+   "mem_max_pct": {
+    "smart-lab-portal-db-1": 2.44
+   },
+   "slowest_endpoints": [
+    [
+     "/analytics/anomalies",
+     2278.7,
+     10
+    ],
+    [
+     "/security/events",
+     531.0,
+     9
+    ],
+    [
+     "/monitor",
+     418.0,
+     26
+    ],
+    [
+     "/notifications/inbox",
+     347.3,
+     47
+    ],
+    [
+     "/devices",
+     339.2,
+     56
+    ],
+    [
+     "/access-events",
+     328.9,
+     98
+    ],
+    [
+     "/users",
+     327.2,
+     3
+    ],
+    [
+     "/analytics/system",
+     285.2,
+     10
+    ]
+   ],
+   "stable": true
+  }
+ ]
+}

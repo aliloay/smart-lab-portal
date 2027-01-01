@@ -112,7 +112,7 @@ def test_robot_model_question_is_not_answered_with_the_ai_model(client, staff):
 def test_ai_model_question_still_answered(client, staff):
     r = client.post("/api/ai/ask", headers=auth_headers(client, staff.email),
                     json={"question": "Which model does the assistant use?"})
-    assert r.json().get("tools_used") == ["instant:ai_model"]
+    assert r.json()["instant"] and "language model" in r.json()["answer"]
 
 
 # ------------------------------------------------------------ B-07 websocket rights ---

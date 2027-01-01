@@ -98,7 +98,7 @@ export function ScanMarkers() {
                 {c.name}{c.name.includes(c.key) ? '' : <span className="font-normal text-slate-500"> · {c.key}</span>}</div>}
               {look === 'pack' && <div className="px-2 pb-2.5">
                 <div className="text-[13px] font-semibold text-slate-900 leading-tight">{c.name}</div>
-                <div className="mt-0.5 text-[10.5px] font-medium" style={{ color: c.color }}>{c.key} · {c.label}{c.lab_code ? ` · ${c.lab_code}` : ''}</div>
+                <div className="mt-0.5 text-[11.5px] font-medium" style={{ color: c.color }}>{c.key} · {c.label}{c.lab_code ? ` · ${c.lab_code}` : ''}</div>
               </div>}
             </div>)})}
         </div>)}
@@ -146,15 +146,14 @@ export function PhoneSetup() {
             <li>Settings → General → About → <b>Certificate Trust Settings</b> → turn on Smart Lab CA.</li>
             <li>Open {httpsUrl} in Safari.</li></ol></div>
         </div>
-        <p className="text-[12px] text-slate-500 flex gap-1.5"><ShieldAlert size={14} className="shrink-0 mt-0.5" />Only the public
-          certificate is offered here; the authority's private key never leaves the lab laptop.</p>
+        
       </div>
       <div className="card p-4 flex gap-4 items-center flex-wrap">
         {qr ? <img src={qr} alt="QR code to open Scan the lab on a phone" className="w-40 h-40 bg-white rounded" /> : <Skeleton className="w-40 h-40" />}
         <div className="text-[13.5px] text-slate-300 space-y-1">
           <div className="font-medium text-slate-200">From a PC: hand over to the phone</div>
           <p>Scan this with the phone's camera to open <span className="mono">{httpsUrl}</span>, then sign in on the phone.</p>
-          <p className="text-[12px] text-slate-500">A PC browser cannot use a separate phone's camera - the phone runs the scanner itself.</p>
+          <p className="text-[12px] text-slate-500">Open it on the phone.</p>
           <Chip tone="idle">phone on the Smart_Lab Wi-Fi</Chip>
         </div>
       </div>

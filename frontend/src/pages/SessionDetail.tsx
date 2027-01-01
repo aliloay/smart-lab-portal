@@ -90,8 +90,7 @@ export default function SessionDetail() {
       </section>
 
       <section>
-        <SectionTitle icon={<DoorOpen size={15} />}
-          sub="Step 1 establishes who; step 2 must match it; only then does the controller unlock.">
+        <SectionTitle icon={<DoorOpen size={15} />}>
           Live access session
         </SectionTitle>
         <AccessSteps s={summary} />
@@ -104,7 +103,7 @@ export default function SessionDetail() {
 
       <div className="grid xl:grid-cols-3 gap-6">
         <section className="xl:col-span-2">
-          <SectionTitle icon={<Clock size={15} />} sub="Recorded events, to the second. Select one to inspect it.">
+          <SectionTitle icon={<Clock size={15} />}>
             Timeline
           </SectionTitle>
           <div className="card p-5"><EventTimeline events={t.events} onSelect={setSelected} /></div>

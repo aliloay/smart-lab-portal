@@ -25,8 +25,7 @@ export default function Alerts() {
 
   return (
     <div>
-      <PageHeader eyebrow="Operations" title="Alerts"
-        sub="Operational warnings raised by the system itself - for example a controller that stopped sending heartbeats. Equipment problems reported by people live under Maintenance." />
+      <PageHeader eyebrow="Operations" title="Alerts" />
       {error && <div className="mb-4"><ErrorBanner message={error} onDismiss={() => setError('')} /></div>}
       <Tabs id="alerts" value={tab} onChange={setTab}
             tabs={[{ key: 'open', label: 'Open', count: open.length }, { key: 'all', label: 'All', count: rows?.length ?? 0 }]} />

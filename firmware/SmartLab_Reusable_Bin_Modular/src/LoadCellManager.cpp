@@ -5,6 +5,13 @@
 
 static_assert(WEIGHT_SAMPLE_COUNT >= 2 && WEIGHT_SAMPLE_COUNT <= 32, "WEIGHT_SAMPLE_COUNT 2..32");
 
+// The HX711 is used by the reader task; tare, calibration, reset and tests borrow it.
+struct ChipLock {
+  SemaphoreHandle_t s;
+  explicit ChipLock(SemaphoreHandle_t h) : s(h) { if (s) xSemaphoreTake(s, portMAX_DELAY); }
+  ~ChipLock() { if (s) xSemaphoreGive(s); }
+};
+
 const char *weightStateName(WeightState s) {
   switch (s) {
     case WeightState::STABLE_READING:  return "STABLE_READING";
@@ -28,6 +35,8 @@ bool LoadCellManager::begin() {
   pinMode(PIN_HX711_DT, INPUT_PULLUP);
   load();
   _available = _hx.wait_ready_timeout(HX711_READY_TIMEOUT_MS, 5);
+  _chip = xSemaphoreCreateMutex();
+  _queue = xQueueCreate(24, sizeof(Reading));
   if (_available) {
     _hx.reset();                          // safe now: a sample is ready
     _hx.set_gain(_gain == 64 ? HX711_CHANNEL_A_GAIN_64 : HX711_CHANNEL_A_GAIN_128, true);
@@ -35,9 +44,11 @@ bool LoadCellManager::begin() {
   if (!_available) {
     LOG("ERROR", "HX711 not responding (DT never went LOW in %lu ms): check VCC, GND, DT, SCK",
         (unsigned long)HX711_READY_TIMEOUT_MS);
+    xTaskCreatePinnedToCore(readerTask, "scale", 3072, this, 3, nullptr, 1);   // it may be connected later
     return false;
   }
   _lastSampleMs = millis();
+  xTaskCreatePinnedToCore(readerTask, "scale", 3072, this, 3, nullptr, 1);     // 0.13: reads whatever the loop is doing
   LOG("LOADCELL", "OK - HX711 answering (gain %u)", _gain);
   if (calibrated()) LOG("LOADCELL", "Calibration loaded: offset %ld, factor %.4f counts/g",
                         (long)_offset, _factor);
@@ -59,44 +70,88 @@ void LoadCellManager::update() {
       LOG("LOADCELL", "Power-on zero skipped: %.1f g on the scale (items inside?) - saved zero kept", g);
     }
   }
-  uint32_t now = millis();
-  if (!_hx.is_ready()) {
-    if (_available && now - _lastSampleMs > HX711_READY_TIMEOUT_MS) {
-      _available = false;
-      _stable = false;
-      _state = WeightState::NO_STABLE_READING;
-      LOG("ERROR", "HX711 stopped answering");
+  Reading r;
+  while (_queue && xQueueReceive(_queue, &r, 0) == pdTRUE) take(r.v, r.at);
+  if (_available && millis() - _lastSampleMs > HX711_READY_TIMEOUT_MS) lost("HX711 stopped answering");
+  if (!_available && _bad && _resetAllowed && millis() - _lastResetMs >= HX711_RESET_GAP_MS) {
+    _lastResetMs = millis();
+    _recoveries++;
+    _quietReset = !(_recoveries <= 5 || _recoveries % 30 == 0);
+    if (!_quietReset) LOG("ERROR", "HX711 gives no usable readings - power-cycling it (recovery #%lu)", (unsigned long)_recoveries);
+    hxReset();
+    _quietReset = false;
+  }
+}
+
+void LoadCellManager::readerTask(void *self) {
+  LoadCellManager *m = (LoadCellManager *)self;
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(5));
+    if (xSemaphoreTake(m->_chip, 0) != pdTRUE) continue;       // tare, calibration or a reset has it
+    bool got = m->_hx.is_ready();
+    Reading r{0, 0};
+    if (got) { r.v = m->_hx.read(); r.at = millis(); }
+    xSemaphoreGive(m->_chip);
+    if (got && xQueueSend(m->_queue, &r, 0) != pdTRUE) {       // full: the loop was busy for long, drop the oldest
+      Reading old;
+      xQueueReceive(m->_queue, &old, 0);
+      xQueueSend(m->_queue, &r, 0);
     }
+  }
+}
+
+void LoadCellManager::pauseReader(bool on) {
+  if (!_chip) return;
+  if (on) xSemaphoreTake(_chip, portMAX_DELAY); else xSemaphoreGive(_chip);
+}
+
+void LoadCellManager::lost(const char *why) {
+  if (_available) LOG("ERROR", "%s: check the scale's wires (DT, SCK, 3.3 V, GND)", why);
+  _available = false;
+  _stable = false;
+  _n = _i = 0;
+  _raw = NAN;                                  // no number at all is better than a wrong one
+  _calmSinceMs = _tightSinceMs = 0;
+  _good = 0;
+  _state = WeightState::NO_STABLE_READING;
+}
+
+void LoadCellManager::settleAt(float g) {
+  _nChanges = 0;
+  if (!isnan(g)) _lastStableG = g;
+}
+
+void LoadCellManager::pushChange(float delta, float g) {
+  if (_nChanges == sizeof _changes / sizeof _changes[0]) {     // full: add it to the last one, nothing is lost
+    _changes[_nChanges - 1].delta += delta;
+    _changes[_nChanges - 1].now = g;
     return;
   }
-  float v = _hx.read();                       // ready: returns at once
-  // A stuck HX711 (seen after the mount was handled) returns all-ones (-1),
-  // all-zeros or the minimum code. Three in a row: power-cycle it - no one
-  // has to type hxreset - and keep those values out of the average.
+  _changes[_nChanges++] = {delta, g};
+}
+
+void LoadCellManager::take(float v, uint32_t now) {
   int32_t code = (int32_t)v;
-  if (code == -1 || code == 0 || code == -8388608) {
-    // 2026-11-29: at most one power-cycle per HX711_RESET_GAP_MS, and the log line only for the first few and then
-    // every 30th. Before, a dead HX711 was reset ~50x a second with a log line each time (7433 in 2 min on the
-    // bench); that starved loop(), so the servo's closing sweep moved in visible jerks.
-    if (++_junk >= 3) {
-      _junk = 0;
-      if (now - _lastResetMs >= HX711_RESET_GAP_MS) {
-        _lastResetMs = now;
-        _recoveries++;
-        _quietReset = !(_recoveries <= 5 || _recoveries % 30 == 0);
-        if (!_quietReset)
-          LOG("ERROR", "HX711 returned nonsense 3x - power-cycling it (recovery #%lu)", (unsigned long)_recoveries);
-        hxReset();
-        _quietReset = false;
-      }
-    }
-    _lastSampleMs = now;
-    return;
-  }
-  _junk = 0;
-  if (!_available) LOG("LOADCELL", "HX711 answering again");
-  _available = true;
+  uint32_t gap = now - _lastSampleMs;
+  bool same = v == _lastV;
+  _lastV = v;
+  _same = same ? (uint8_t)min(_same + 1, 250) : 0;
   _lastSampleMs = now;
+  // -1, 0 and the lowest code are what a stuck chip sends; readings that come too fast mean the data line hangs LOW.
+  bool bad = code == -1 || code == 0 || code == -8388608 || gap < HX711_MIN_GAP_MS || _same >= HX711_SAME_LIMIT;
+  if (bad) {
+    _good = 0;
+    if (_bad < 250) _bad++;
+    if (_bad >= HX711_BAD_LIMIT || _same >= HX711_SAME_LIMIT) lost("The scale sends no real readings");
+    return;                                    // never into the average
+  }
+  _bad = 0;
+  if (!_available) {
+    if (++_good < HX711_GOOD_LIMIT) return;
+    LOG("LOADCELL", "HX711 answering again");
+    _available = true;
+    _n = _i = 0;
+  }
   _window[_i] = v;
   _i = (_i + 1) % WEIGHT_SAMPLE_COUNT;
   if (_n < WEIGHT_SAMPLE_COUNT) _n++;
@@ -111,24 +166,25 @@ void LoadCellManager::update() {
     if (warned) LOG("LOADCELL", "OVERLOAD: %.0f g is above the %.0f g load cell - remove weight", grams(), LOAD_CELL_CAPACITY_G);
     else LOG("LOADCELL", "back within the %.0f g range", LOAD_CELL_CAPACITY_G);
   }
-  bool calm = spreadGrams() <= WEIGHT_STABILITY_THRESHOLD_G;
-  if (!calm) { _calmSinceMs = 0; _stable = false; _state = WeightState::NO_STABLE_READING; return; }
-  if (_calmSinceMs == 0) _calmSinceMs = now;
-  if (now - _calmSinceMs < WEIGHT_STABLE_TIME_MS) return;
-  if (!_stable) {
-    _stable = true;
-    float g = grams();
-    if (!isnan(_lastStableG) && fabsf(g - _lastStableG) >= WEIGHT_CHANGE_THRESHOLD_G) {
-      _changeKind = g > _lastStableG ? WeightState::WEIGHT_INCREASE : WeightState::WEIGHT_DECREASE;
-      _changeDelta = g - _lastStableG;
-      _changePending = true;
-      _state = _changeKind;
-      LOG("LOADCELL", "%s %+.1f g (now %.1f g)", weightStateName(_changeKind), _changeDelta, g);
-    } else {
-      _state = WeightState::STABLE_READING;
-    }
-    if (isnan(_lastStableG) || fabsf(g - _lastStableG) >= WEIGHT_CHANGE_THRESHOLD_G) _lastStableG = g;
+  float spread = spreadGrams();
+  if (spread > WEIGHT_STABILITY_THRESHOLD_G) {
+    _calmSinceMs = _tightSinceMs = 0; _stable = false; _state = WeightState::NO_STABLE_READING; return;
   }
+  if (_calmSinceMs == 0) _calmSinceMs = now ? now : 1;
+  if (spread > CHANGE_SPREAD_G) _tightSinceMs = 0; else if (_tightSinceMs == 0) _tightSinceMs = now ? now : 1;
+  bool quick = _tightSinceMs && now - _tightSinceMs >= CHANGE_CALM_MS;
+  if (!quick && now - _calmSinceMs < WEIGHT_STABLE_TIME_MS) return;
+  _stable = true;
+  float g = grams();
+  // 0.13: compared all the time, not only when the scale has just come to rest
+  if (isnan(_lastStableG)) _lastStableG = g;
+  else if (fabsf(g - _lastStableG) >= WEIGHT_CHANGE_THRESHOLD_G) {
+    float d = g - _lastStableG;
+    _state = d > 0 ? WeightState::WEIGHT_INCREASE : WeightState::WEIGHT_DECREASE;
+    LOG("LOADCELL", "%s %+.1f g (now %.1f g)", weightStateName(_state), d, g);
+    pushChange(d, g);
+    _lastStableG = g;
+  } else if (_state == WeightState::NO_STABLE_READING) _state = WeightState::STABLE_READING;
   // 0.7 (2026-11-29 bench: the idle scale crept ~1 g/min): pull a slow creep back to the last settled level.
   if (_track && _stable && !isnan(_lastStableG) && now - _lastTrackMs >= DRIFT_TRACK_EVERY_MS) {
     _lastTrackMs = now;
@@ -159,20 +215,44 @@ float LoadCellManager::spreadGrams() const {
   return fabsf((hi - lo) / _factor);
 }
 
-bool LoadCellManager::takeChange(WeightState *kind, float *deltaG) {
-  if (!_changePending) return false;
-  _changePending = false;
-  if (kind) *kind = _changeKind;
-  if (deltaG) *deltaG = _changeDelta;
+bool LoadCellManager::takeChange(WeightState *kind, float *deltaG, float *nowG) {
+  if (!_nChanges) return false;
+  Change c = _changes[0];
+  _nChanges--;
+  for (uint8_t k = 0; k < _nChanges; k++) _changes[k] = _changes[k + 1];
+  if (kind) *kind = c.delta > 0 ? WeightState::WEIGHT_INCREASE : WeightState::WEIGHT_DECREASE;
+  if (deltaG) *deltaG = c.delta;
+  if (nowG) *nowG = c.now;
   return true;
 }
 
+
 bool LoadCellManager::averageNow(uint8_t n, float *out) {
+  // 0.13: a zero taken from a hanging data line moved the scale by 60 g (30 Dec). Now only real, calm readings count.
   double sum = 0;
+  float lo = 0, hi = 0;
+  uint32_t last = 0;
+  uint8_t tooFast = 0;
   for (uint8_t k = 0; k < n; k++) {
-    if (!_hx.wait_ready_timeout(HX711_READY_TIMEOUT_MS, 2)) return false;
-    sum += _hx.read();
-    _lastSampleMs = millis();          // busy reading, not silent: no "stopped answering" alarm
+    float v;
+    {
+      ChipLock lock(_chip);
+      if (!_hx.wait_ready_timeout(HX711_READY_TIMEOUT_MS, 2)) return false;
+      v = _hx.read();
+    }
+    uint32_t at = millis();
+    if (last && at - last < HX711_MIN_GAP_MS) tooFast++;
+    last = at;
+    _lastSampleMs = at;                // busy reading, not silent: no "stopped answering" alarm
+    if (k == 0) lo = hi = v;
+    lo = min(lo, v); hi = max(hi, v);
+    sum += v;
+  }
+  if (_queue) xQueueReset(_queue);
+  float limit = calibrated() ? 5.0f * fabsf(_factor) : 20000.0f;
+  if (tooFast > 3 || lo == hi || hi - lo > limit) {
+    LOG("ERROR", "The readings are not usable (%s)", tooFast > 3 || lo == hi ? "data line hangs" : "scale not still");
+    return false;
   }
   *out = (float)(sum / n);
   return true;
@@ -180,9 +260,9 @@ bool LoadCellManager::averageNow(uint8_t n, float *out) {
 
 bool LoadCellManager::tare() {
   float avg;
-  if (!averageNow(20, &avg)) { LOG("ERROR", "Tare failed: HX711 not answering"); return false; }
+  if (!averageNow(20, &avg)) { LOG("ERROR", "Tare failed: the old zero is kept"); return false; }
   _offset = (int32_t)lroundf(avg);
-  _n = 0; _stable = false; _lastStableG = NAN; _calmSinceMs = 0;
+  _n = _i = 0; _stable = false; _lastStableG = NAN; _calmSinceMs = _tightSinceMs = 0; _nChanges = 0;
   save();
   LOG("LOADCELL", "Tare done: zero offset %ld counts (saved)", (long)_offset);
   return true;
@@ -191,14 +271,14 @@ bool LoadCellManager::tare() {
 bool LoadCellManager::calibrate(float knownGrams) {
   if (knownGrams <= 0) { LOG("ERROR", "cal needs the reference mass in grams, e.g. cal 500"); return false; }
   float avg;
-  if (!averageNow(20, &avg)) { LOG("ERROR", "Calibration failed: HX711 not answering"); return false; }
+  if (!averageNow(20, &avg)) { LOG("ERROR", "Calibration failed: the old one is kept"); return false; }
   float counts = avg - (float)_offset;
   if (fabsf(counts) < 50) {
     LOG("ERROR", "Only %.0f counts above zero: is the mass on the platform, and was 'tare' run empty?", counts);
     return false;
   }
   _factor = counts / knownGrams;
-  _n = 0; _stable = false; _lastStableG = NAN; _calmSinceMs = 0;
+  _n = _i = 0; _stable = false; _lastStableG = NAN; _calmSinceMs = _tightSinceMs = 0; _nChanges = 0;
   save();
   LOG("LOADCELL", "Calibrated with %.1f g: %.0f counts -> factor %.4f counts/g (saved)",
       knownGrams, counts, _factor);
@@ -241,6 +321,7 @@ void LoadCellManager::load() {
 bool LoadCellManager::setGain(uint8_t g) {
   if (g != 64 && g != 128) { LOG("ERROR", "gain must be 64 or 128"); return false; }
   _gain = g;
+  ChipLock lock(_chip);
   // "forced" applies it with a read that waits for the HX711: only if it answers.
   _hx.set_gain(g == 64 ? HX711_CHANNEL_A_GAIN_64 : HX711_CHANNEL_A_GAIN_128, _available && _hx.is_ready());
   _n = 0; _stable = false; _calmSinceMs = 0; _lastStableG = NAN;
@@ -252,16 +333,18 @@ bool LoadCellManager::setGain(uint8_t g) {
 }
 
 void LoadCellManager::hxReset() {
+  ChipLock lock(_chip);
   _hx.power_down();                    // PD_SCK HIGH > 60 us
   delay(2);
   _hx.power_up();
   _hx.set_gain(_gain == 64 ? HX711_CHANNEL_A_GAIN_64 : HX711_CHANNEL_A_GAIN_128, false);
-  _n = 0; _stable = false; _calmSinceMs = 0;
+  _n = _i = 0; _stable = false; _calmSinceMs = _tightSinceMs = 0;
   _lastSampleMs = millis();
   if (!_quietReset) LOG("LOADCELL", "HX711 power-cycled (PD_SCK high 2 ms, then low)");
 }
 
 void LoadCellManager::rawLog(uint8_t n) {
+  ChipLock lock(_chip);
   LOG("LOADCELL", "rawlog: %u single readings (no averaging)", n);
   uint32_t t0 = millis();
   for (uint8_t i = 0; i < n; i++) {

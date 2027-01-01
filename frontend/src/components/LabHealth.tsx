@@ -85,7 +85,7 @@ export function Headcount() {
   }, [])
   return (
     <section>
-      <SectionTitle icon={<Users size={15} />} sub="Door record (named) next to what the cameras count now. Advisory - confirm by roll call.">
+      <SectionTitle icon={<Users size={15} />} sub="Confirm by roll call.">
         Headcount</SectionTitle>
       {!rows ? <Skeleton className="h-24" /> : <div className="grid lg:grid-cols-2 gap-4">
         {rows.map(r => <div key={r.lab_id} className="card p-4 space-y-2">

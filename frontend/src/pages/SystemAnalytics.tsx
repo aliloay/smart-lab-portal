@@ -93,8 +93,7 @@ export default function SystemAnalytics({ embedded = false }: { embedded?: boole
 
   return (
     <div className="space-y-5">
-      {!embedded && <><PageHeader eyebrow="Analytics" title="System analytics"
-        sub="Every subsystem of the lab from its own records - door, environment, robots, consumables, cameras, PCs and automations." />
+      {!embedded && <><PageHeader eyebrow="Analytics" title="System analytics" />
       <SystemHealthBoard />
       <AnomalyPanel /></>}
       <div className="flex flex-wrap items-center gap-2">
@@ -113,7 +112,7 @@ export default function SystemAnalytics({ embedded = false }: { embedded?: boole
             {SOURCES.map(([k, name, ic]) => { const f = d.freshness[k]; return f && (
               <div key={k} className="rounded-xl border border-ink-600/70 bg-ink-900/40 p-3">
                 <div className="flex items-center gap-2 text-[13px] text-slate-200">{ic}{name}
-                  <span className={`ml-auto text-[10.5px] font-semibold uppercase px-1.5 py-0.5 rounded border ${STATE[f.state]}`}>{f.state}</span></div>
+                  <span className={`ml-auto text-[11.5px] font-semibold uppercase px-1.5 py-0.5 rounded border ${STATE[f.state]}`}>{f.state}</span></div>
                 <div className="text-[11.5px] text-slate-400 mt-1">last record {ago(f.age_s)} · {f.records.toLocaleString()} total</div>
               </div>) })}
           </div>
@@ -129,9 +128,9 @@ export default function SystemAnalytics({ embedded = false }: { embedded?: boole
         </div>
 
         <div className="grid xl:grid-cols-2 gap-4">
-          <Stacked title="Door access" sub="Door decisions per day, by result (access_events)" p={d.door} y="Events" />
+          <Stacked title="Door access" sub="Per day, by result" p={d.door} y="Events" />
 
-          <ChartCard title="Temperature & humidity" sub="Daily average from the environment node (sensor_readings)" empty={!d.environment.available} height={240}>
+          <ChartCard title="Temperature & humidity" sub="Daily average" empty={!d.environment.available} height={240}>
             <ResponsiveContainer>
               <LineChart data={d.environment.series} margin={{ left: 4, right: 8, bottom: 4 }}>
                 <CartesianGrid stroke="#1e3350" vertical={false} />
@@ -145,7 +144,7 @@ export default function SystemAnalytics({ embedded = false }: { embedded?: boole
             </ResponsiveContainer>
           </ChartCard>
 
-          <ChartCard title="Safety sensors" sub="Readings above zero per day - smoke, flame, motion (sensor_readings)" empty={!d.environment.available} height={240}>
+          <ChartCard title="Safety sensors" sub="Readings above zero per day" empty={!d.environment.available} height={240}>
             <ResponsiveContainer>
               <BarChart data={d.environment.series} margin={{ left: 4, right: 8, bottom: 4 }}>
                 <CartesianGrid stroke="#1e3350" vertical={false} />
@@ -160,10 +159,10 @@ export default function SystemAnalytics({ embedded = false }: { embedded?: boole
             </ResponsiveContainer>
           </ChartCard>
 
-          <Stacked title="Robot activity" sub="Robot events per day per robot (robot_events) - grey = simulator" p={d.robots} y="Events" />
-          <Stacked title="Robot movements completed" sub="Recorded movements with a path, per day (replayable on the robot pages)" p={d.robot_movements} y="Movements" />
+          <Stacked title="Robot activity" sub="Per day and robot, grey = simulator" p={d.robots} y="Events" />
+          <Stacked title="Robot movements completed" sub="Per day" p={d.robot_movements} y="Movements" />
 
-          <ChartCard title="Consumables bin weight" sub="Daily lowest and highest weight on the scale (inventory_measurements)" empty={!d.bins.available} height={240}>
+          <ChartCard title="Consumables bin weight" sub="Daily lowest and highest" empty={!d.bins.available} height={240}>
             <ResponsiveContainer>
               <LineChart data={d.bins.rows} margin={{ left: 4, right: 8, bottom: 4 }}>
                 <CartesianGrid stroke="#1e3350" vertical={false} />
@@ -177,11 +176,11 @@ export default function SystemAnalytics({ embedded = false }: { embedded?: boole
             </ResponsiveContainer>
           </ChartCard>
 
-          <Stacked title="Inventory transactions" sub="Withdrawals and refills recorded per day (inventory_transactions)" p={d.inventory_tx} y="Transactions" />
-          <Stacked title="Security camera events" sub="Events per day by kind (security_events) - detections, not confirmed identities" p={d.cameras} y="Events" height={280} />
-          <Stacked title="Lab PC usage" sub="Hours of PC sessions started each day (equipment_sessions)" p={d.pcs} y="Hours" />
-          <Stacked title="Automation deliveries" sub="Events sent to n8n per day, by outcome (integration_events)" p={d.automation} y="Events" />
-          <Stacked title="Alerts" sub="Alerts raised per day by severity (alerts)" p={d.alerts} y="Alerts" />
+          <Stacked title="Inventory transactions" sub="Per day" p={d.inventory_tx} y="Transactions" />
+          <Stacked title="Security camera events" sub="Detections per day, not confirmed identities" p={d.cameras} y="Events" height={280} />
+          <Stacked title="Lab PC usage" sub="Hours per day" p={d.pcs} y="Hours" />
+          <Stacked title="Automation deliveries" sub="Per day, by outcome" p={d.automation} y="Events" />
+          <Stacked title="Alerts" sub="Per day, by severity" p={d.alerts} y="Alerts" />
         </div>
 
         <details className="card p-4">

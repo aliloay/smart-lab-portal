@@ -9,7 +9,8 @@
  *   3. LIVE DATA   the authoritative record of THAT key (robot telemetry, bin measurements, readings, door, PC)
  *                  with its age and quality - pinned next to the target in the picture.
  * Voice / typed questions go to ONE target-aware endpoint (/scan/ask) with the resolved target: an explicit tap
- * first, else the only identified target in view, else the last one (20 s); two candidates = it asks which.
+ * first, else the only identified target in view, else the last one (20 s); two candidates = it asks which. Without a
+ * marker the kinds of things the detector shows go along (2026-12-29): the same assistant as in the chat answers.
  * Speed: nothing queues. One decode, one people request and one face check at a time; the voice path never blocks
  * the camera loop. Stop / hiding the tab / leaving the page releases the camera, mic, loops, worker and requests.
  * No frame and no recording is stored.
@@ -20,16 +21,28 @@ import { Box, Camera, CameraOff, SwitchCamera, ZoomIn, ZoomOut, FileVideo, Loade
   Square, Users, Volume2, VolumeX, X } from 'lucide-react'
 import { Recording, VoiceStatus, isSpeaking, micSupported, replayLast, speak, spokenSummary, stopSpeaking, transcribe, unlockAudio, voiceStatus } from '../lib/voice'
 import { AiText } from '../components/ai'
-import { AppearanceHint, ScanAnswer, ScanCard, api, scanAppearance, scanAsk, scanIdentify, scanPeople, type ScanPeople } from '../lib/api'
+import AnswerExtras, { AnswerFoot } from '../components/answer'
+import LookCard from '../components/live/GuideCard'
+import { AnswerParts, spokenText } from '../lib/answer'
+import { isAdmin, useAuth } from '../lib/auth'
+import { ScanStats } from '../lib/scanStats'
+import { AppearanceHint, ScanAnswer, ScanCard, ScanGuide, api, scanAppearance, scanAsk, scanIdentify, scanPeople, type ScanPeople } from '../lib/api'
 import { Chip } from '../components/ui'
 import LiveTargetPanel, { LiveSummary, RobotBars, fmtAge } from '../components/live/LiveTargetPanel'
 import { PersonTracker, Track, faceCrop } from '../components/live/tracker'
 import { SHIFT_EVERY_MS, SHIFT_HIDE, SHIFT_H, SHIFT_MAX_X, SHIFT_MAX_Y, SHIFT_W, estimateShift, grayThumb } from './arshift'
 
 type Pt = { x: number; y: number }
-type Seen = { text: string; corners: Pt[]; at: number; cx: number; cy: number; top: number }
+type Seen = { text: string; corners: Pt[]; at: number; taken: number; cx: number; cy: number; top: number }
 type CardState = { card?: ScanCard; error?: string; fetchedAt: number }
 type Target = { kind: 'marker'; code: string } | { kind: 'person'; track: number }
+/** What a question is about: an exact marker, a face that matched, or only the kinds of things in the picture. */
+type Resolved = { code?: string; ticket?: string; seen?: { class: string; confidence: number }[]; label: string } | { ambiguous: string[] }
+type Look = { cls: string; confidence: number }
+const LOOK_MS = 5000                  // what one frame looked like is forgotten after this
+const lookClass = (c: string) => c === 'reusable_items_dock' ? 'reusable_bin' : c
+/** "What is this?", "Is it online?", "Who is that?": about the picture. "How warm is the lab?" is not. */
+const ABOUT_PICTURE = /\b(?:this|that|these|those|it|its|they|them|he|she|here|who|see|looking)\b|\btell me more\b|^\s*(?:status|help|more|name)\b/i
 interface BarcodeDetectorLike { detect(src: CanvasImageSource): Promise<{ rawValue: string; cornerPoints: Pt[] }[]> }
 
 const DECODE_EVERY_MS = 250           // ~4 marker checks a second (2026-11-03: was 120 - the phone got hot)
@@ -193,7 +206,8 @@ export default function Scan() {
   inViewRef.current = inView
   const [selected, setSelected] = useState<Target | null>(null)
   const [sessionNo, setSessionNo] = useState(0)
-  const [stats, setStats] = useState({ decodeMs: 0, peopleMs: 0, peopleRtt: 0, faceMs: 0, decoder: '', peopleSent: 0, peopleReused: 0 })
+  const { user } = useAuth()
+  const stats = useRef(new ScanStats())           // measured values, for administrators and the phone-scan test
   const cardsRef = useRef(cards); cardsRef.current = cards
   const peopleRef = useRef(peopleOn); peopleRef.current = peopleOn
   const selectedRef = useRef(selected); selectedRef.current = selected
@@ -207,7 +221,7 @@ export default function Scan() {
     setTracks(old => (JSON.stringify(old) === JSON.stringify(v) ? old : v))
     for (const t of v) {
       if (t.name) logHistory('person', 'p:' + t.name, `${t.name.split(' · ')[1] ?? t.name} detected (face ${t.face ?? '?'} %)`, '🙂')
-      else logHistory('person', 'person', `Person detected (${t.score} %)`)
+      else logHistory('person', 'person', 'Person detected')
     }
   }, [])
 
@@ -275,7 +289,7 @@ export default function Scan() {
         const r = await scanIdentify(blob, ac.signal)
         if (r && !session.current.stopped) {
           tracker.current.applyFace(id, { known: r.known, ticket: r.ticket, score: r.score, person: r.person }, Date.now())
-          setStats(st => ({ ...st, faceMs: Math.round(r.ms) }))
+          stats.current.add('face', r.ms)
           syncTracks()
         }
       } catch { /* face server down: people stay "person" */ }
@@ -295,7 +309,7 @@ export default function Scan() {
     const ctx = g.getContext('2d', { willReadFrequently: true })!
     const z = crop()
     ctx.drawImage(v, z.x * v.videoWidth, z.y * v.videoHeight, z.w * v.videoWidth, z.h * v.videoHeight, 0, 0, w, h)
-    const t0 = performance.now()
+    const t0 = performance.now(), taken = Date.now()
     let found: { text: string; corners: Pt[] }[] = []
     try {
       if (s.native) {
@@ -326,15 +340,18 @@ export default function Scan() {
       const cx = corners.reduce((a, p) => a + p.x, 0) / corners.length, top = Math.min(...corners.map(p => p.y))
       const old = seen.current.get(f.text)
       const a = old && now - old.at < SEEN_HOLD_MS ? 0.5 : 1    // smoothed pin position (no jitter)
-      seen.current.set(f.text, { text: f.text, corners, at: now, cx: old ? old.cx + a * (cx - old.cx) : cx,
+      seen.current.set(f.text, { text: f.text, corners, at: now, taken, cx: old ? old.cx + a * (cx - old.cx) : cx,
                                  cy: 0, top: old ? old.top + a * (top - old.top) : top })
       const c = cardsRef.current[f.text]
       if (!c || (now - c.fetchedAt > (c.error ? 2000 : CARD_REFRESH_MS))) loadCard(f.text)   // a failed lookup (e.g. 502 while the portal restarts) retries after 2 s
     }
     const visible = [...seen.current.values()].filter(m => now - m.at < SEEN_HOLD_MS).map(m => m.text).sort()
     setInView(v0 => (v0.join() === visible.join() ? v0 : visible))
-    for (const code of visible) logHistory('marker', 'm:' + code, `QR read: ${cardsRef.current[code]?.card?.name ?? code}`, iconFor(cardsRef.current[code]?.card?.type))
-    setStats(st => ({ ...st, decodeMs: Math.round(ms) }))
+    for (const code of visible) {
+      const k = cardsRef.current[code]
+      if (k?.card || k?.error) logHistory('marker', 'm:' + code, k.card ? `Marker read: ${k.card.name}` : 'Unknown marker', iconFor(k.card?.type))
+    }
+    stats.current.add('decode', ms); stats.current.count('decoded')
     s.decoding = false
     // people: one request in flight at most, on the same 640-px frame
     if (peopleRef.current && !s.peopleBusy && now >= (s.peopleBackoff ?? 0) && now - (s.lastPeople ?? 0) >= PEOPLE_EVERY_MS) {
@@ -345,7 +362,7 @@ export default function Scan() {
         tracker.current.update(last.boxes, now)
         objects.current = { at: now, list: last.objects ?? [] }
         syncTracks()
-        setStats(st => ({ ...st, peopleReused: st.peopleReused + 1 }))
+        stats.current.count('peopleReused')
         if (last.boxes.length) checkFace()
         return
       }
@@ -362,16 +379,18 @@ export default function Scan() {
             setNote(n => (n?.startsWith('People boxes') ? '' : n))
             objects.current = { at: Date.now(), list: r.objects ?? [] }
             syncTracks()
-            setStats(st => ({ ...st, peopleMs: r.ms, peopleRtt: Math.round(performance.now() - t1), peopleSent: st.peopleSent + 1 }))
+            stats.current.add('people', r.ms); stats.current.add('peopleRtt', performance.now() - t1); stats.current.count('peopleSent')
             if (r.boxes.length) checkFace()
+            if (r.wait_ms) s.peopleBackoff = Date.now() + r.wait_ms        // a fixed camera falls behind: the phone slows down
           }
         } catch (e) {
           if (!(e instanceof DOMException && e.name === 'AbortError')) {
             const m = e instanceof Error ? e.message : String(e)
+            stats.current.count('peopleFailed')
             // 2026-10-27: one failed frame used to switch People boxes OFF for good ("no camera service is running"
             // while both were up) - now it pauses and retries; only the user switches it off
-            if (m.includes('unavailable')) { setNote(`People boxes: ${m} - retrying in 5 s`); s.peopleBackoff = Date.now() + 5000 }
-            else { setNote(`People boxes paused for 3 s: ${m}`); s.peopleBackoff = Date.now() + 3000 }   // network blip: retry
+            if (m.startsWith('People boxes')) { setNote(m); s.peopleBackoff = Date.now() + 5000 }          // asked again in 5 s
+            else { setNote('People boxes: no connection, trying again.'); s.peopleBackoff = Date.now() + 3000 }   // network blip
           }
         } finally { s.peopleBusy = false }
       }, 'image/jpeg', 0.65)
@@ -520,6 +539,12 @@ export default function Scan() {
         s.mirror = fm === 'user' || (!fm && !/Android|iPhone|iPad/i.test(navigator.userAgent))
         v.style.transform = s.mirror ? 'scaleX(-1)' : ''      // the fresh element does not get React's style
         const tr = s.stream.getVideoTracks()[0]
+        // unplugged, taken by a phone call, or switched off in the browser: the last picture used to stay on the screen
+        // with its frames, as if it were live (30 Dec 2026)
+        tr?.addEventListener('ended', () => {
+          if (session.current !== s || s.stopped) return
+          stop(); setError('The camera was disconnected. Press Start camera to go on.')
+        })
         const zc = (tr?.getCapabilities?.() as { zoom?: { min: number; max: number; step?: number } } | undefined)?.zoom
         zoomCaps.current = zc && zc.max > zc.min ? { min: zc.min, max: zc.max, step: zc.step || 0.1 } : null
         s.dz = 1; setZoom((tr?.getSettings() as { zoom?: number } | undefined)?.zoom ?? 1)
@@ -529,7 +554,7 @@ export default function Scan() {
       const BD = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => BarcodeDetectorLike }).BarcodeDetector
       if (BD) { try { s.native = new BD({ formats: ['qr_code'] }) } catch { s.native = undefined } }
       if (!s.native) s.worker = new Worker(new URL('../lib/qrWorker.ts', import.meta.url), { type: 'module' })
-      setStats(st => ({ ...st, decoder: s.native ? 'native BarcodeDetector' : 'jsQR (worker)' }))
+      stats.current.clear(); stats.current.decoder = s.native ? "the phone's own" : 'program (jsQR)'
       session.current = s
       setMirror(!!s.mirror)
       setRunning(true); setPaused(false); setSessionNo(n => n + 1)
@@ -549,8 +574,24 @@ export default function Scan() {
   const boxAt = useRef(0)
   const apBox = useRef<{ x: number; y: number; w: number; h: number; at: number; cls: string; label?: string } | null>(null)
   const apAll = useRef<{ at: number; list: NonNullable<AppearanceHint['detections']> } | null>(null)
+  const apTaken = useRef(0)                          // when the frame behind those boxes was taken
   // the detection frame's grey thumb and the view's current shift from it (audit F-15)
   const apRef = useRef<Uint8Array | null>(null)
+  // the kinds of things in the last checked frame: subject of a question, and the card below the picture
+  const looksRef = useRef<{ at: number; list: Look[] } | null>(null)
+  const [looks, setLooks] = useState<Look[]>([])
+  const [lookSel, setLookSel] = useState<string | null>(null)
+  const [guides, setGuides] = useState<Record<string, ScanGuide>>({})
+  useEffect(() => { api.scanGuides().then(r => setGuides(Object.fromEntries(r.guides.map(g => [g.class, g])))).catch(() => {}) }, [])
+  const showLooks = (list: Look[]) => {
+    looksRef.current = { at: Date.now(), list }
+    setLooks(old => old.length === list.length && old.every((o, i) => o.cls === list[i].cls && (o.confidence >= 0.6) === (list[i].confidence >= 0.6)) ? old : list)
+  }
+  useEffect(() => {
+    if (!looks.length) return
+    const t = window.setInterval(() => { if (!looksRef.current || Date.now() - looksRef.current.at > LOOK_MS) setLooks([]) }, 1000)
+    return () => window.clearInterval(t)
+  }, [looks])
   const apShift = useRef<{ dx: number; dy: number; ok: boolean; at: number }>({ dx: 0, dy: 0, ok: true, at: 0 })
   const shiftCanvas = useRef<HTMLCanvasElement | null>(null)
   const setBoxHint = (t: string) => { boxAt.current = Date.now(); setBoxHint0(t) }
@@ -575,16 +616,22 @@ export default function Scan() {
     g.getContext('2d')!.drawImage(v, zc.x * v.videoWidth, zc.y * v.videoHeight, zc.w * v.videoWidth, zc.h * v.videoHeight, 0, 0, g.width, g.height)
     const sentThumb = grayThumb(g, 0, 0, g.width, g.height)        // the reference the boxes will follow from
     if (!auto) setBoxHint('Comparing with the enclosure photos…')
+    const taken = Date.now()
     g.toBlob(b => {
       if (!b) return
+      const t1 = performance.now()
       scanAppearance(b).then(r => {
+        stats.current.add('lookRtt', performance.now() - t1); stats.current.count('lookSent'); apTaken.current = taken
         // 2026-10-29: objects that are not registered assets (e.g. the network switch) come as type:<class> + a label
         // 2026-11-03: the detector's own label before the raw code ("SLAB:D:MASTER_LAB01" read badly on the phone)
+        const found = (r.detections ?? []).map(d => ({ cls: lookClass(d.class), confidence: d.confidence }))
+        if (r.decision === 'PROBABLE' && r.best && !found.some(f => f.cls === lookClass(r.best!.class))) found.unshift({ cls: lookClass(r.best.class), confidence: r.best.confidence ?? 0.7 })
+        showLooks(found.filter((f, i) => found.findIndex(x => x.cls === f.cls) === i))
         const name = (code: string) => cardsRef.current[code]?.card?.name
           ?? (r.best?.code === code ? r.best?.label : undefined) ?? r.detections?.find(d => d.code === code)?.label
           ?? (code.startsWith('type:') ? code.slice(5).replace(/_/g, ' ') : code)
         if (r.decision === 'PROBABLE' && r.best) logHistory('look', 'a:' + r.best.code,
-          `${r.best.class === 'reusable_items_dock' ? 'Reusable bin' : r.best.class.replace(/_/g, ' ')} recognised by its look (${r.best.box_kind === 'detector' ? `detector ${Math.round((r.best.confidence ?? 0) * 100)}%` : `${r.best.inliers} points`}, unverified)`,
+          `Looks like ${name(r.best.code)}`,
           iconFor(r.best.class.replace(/_/g, ' ')))
         apBox.current = r.decision === 'PROBABLE' && r.best?.box ? { ...r.best.box, at: Date.now(), cls: r.best.class,
           label: `${name(r.best.code)}${r.best.box_kind === 'detector' ? ` ${Math.round((r.best.confidence ?? 0) * 100)}%` : ''}` } : null
@@ -595,10 +642,10 @@ export default function Scan() {
                                                      && !inViewRef.current.includes(d.code))
         apAll.current = rest.length ? { at: Date.now(), list: rest } : null
         apRef.current = sentThumb; apShift.current = { dx: 0, dy: 0, ok: true, at: 0 }
-        setBoxHint(r.decision === 'PROBABLE' && r.best ? `Looks like ${name(r.best.code)} (unverified, ${r.best.box_kind === 'detector' ? `detector ${Math.round((r.best.confidence ?? 0) * 100)}% sure` : `${r.best.inliers} matching points`})${r.best.registered === false ? ' - not a registered asset yet, so no live data.' : ' - scan its marker to see its live data.'}`
+        setBoxHint(r.decision === 'PROBABLE' && r.best ? `Looks like ${name(r.best.code)}. Scan its marker to be sure.`
           : r.decision === 'AMBIGUOUS' ? `Could be ${r.candidates.slice(0, 2).map(c => name(c.code)).join(' or ')} - they look alike. Scan the marker.`
-          : `Not recognised${r.note.includes('no reference') ? ' (no enclosure photos yet)' : ''} - scan the marker.`)
-      }).catch(e => setBoxHint(e instanceof Error ? e.message : 'Box match failed'))
+          : 'Not recognised. Scan the marker.')
+      }).catch(e => { stats.current.count('lookFailed'); setBoxHint(e instanceof Error ? e.message : 'Box match failed') })
     }, 'image/jpeg', 0.85)
   }
   // 2026-10-28 (owner: "it did not detect it - only the QR"): the box check also runs by itself every 3 s while no
@@ -628,6 +675,7 @@ export default function Scan() {
     stopSpeaking()
     select(null); lastTarget.current = null
     apBox.current = null; apAll.current = null; setBoxHint0(''); boxBusy.current = false; setNote('')
+    looksRef.current = null; setLooks([]); setLookSel(null)
     tracker.current.clear(); seen.current.clear(); objects.current = null; setInView([]); setTracks([])
     session.current.peopleLast = undefined         // never re-apply boxes from before the refresh
     setSessionNo(n => n + 1)                       // the voice panel starts fresh
@@ -661,6 +709,30 @@ export default function Scan() {
     window.addEventListener('smartlab:voice-ended', afterSpeech)
     return () => { window.clearInterval(t); v.removeEventListener('pause', onPause); window.removeEventListener('smartlab:voice-ended', afterSpeech) }
   }, [running])
+  // how old is what stands on the picture? Four looks a second at the boxes that are drawn right now
+  useEffect(() => {
+    if (!running || paused) return
+    const t = window.setInterval(() => {
+      const now = Date.now(), s = session.current
+      if (tracker.current.tracks.length && s.peopleLast) stats.current.add('peopleAge', now - s.peopleLast.at)
+      if ((apBox.current && now - apBox.current.at < 5000 || apAll.current && now - apAll.current.at < 5000) && apShift.current.ok) stats.current.add('lookAge', now - apTaken.current)
+      for (const m of seen.current.values()) if (now - m.at <= SEEN_HOLD_MS) stats.current.add('markerAge', now - m.taken)
+    }, 250)
+    return () => window.clearInterval(t)
+  }, [running, paused])
+  const measured = useCallback(() => {
+    const q = video.current?.getVideoPlaybackQuality?.(), mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory
+    const r = stats.current.read()
+    return { ...r, pictures: q ? { shown: q.totalVideoFrames - q.droppedVideoFrames, dropped: q.droppedVideoFrames,
+                                   perSecond: +((q.totalVideoFrames - q.droppedVideoFrames) / Math.max(1, r.seconds)).toFixed(1) } : null,
+             memoryMB: mem ? Math.round(mem.usedJSHeapSize / 1e6) : null }
+  }, [])
+  useEffect(() => {
+    if (!isAdmin(user)) return
+    const w = window as unknown as { smartlabScan?: () => unknown }
+    w.smartlabScan = measured                         // read by frontend/e2e/scan_measure.mjs
+    return () => { delete w.smartlabScan }
+  }, [user, measured])
   // 2026-10-28 (owner: "when switching the camera it is not filled"): iPhone Safari keeps drawing a new camera stream
   // at the old element size. On every new size / stream the element is laid out again (one frame of 99.9 % width).
   useEffect(() => {
@@ -694,11 +766,13 @@ export default function Scan() {
   }
   const trackById = (id: number): Track | undefined => tracker.current.tracks.find(t => t.id === id)
   const label = (t: Target): string => t.kind === 'marker' ? (cards[t.code]?.card?.name ?? t.code)
-    : (trackById(t.track)?.identity?.name ?? `person #${t.track}`)
+    : (trackById(t.track)?.identity?.name ?? 'Unidentified person')
 
   /** The target a question is about - fixed at the moment it is asked. */
-  const resolveTarget = (): { code?: string; ticket?: string; label: string } | { ambiguous: string[] } | { none: string } => {
+  const resolveTarget = (question: string): Resolved => {
     const now = Date.now()
+    const people = () => tracker.current.tracks.filter(t => now - t.lastSeen < 1500)
+                                               .map(t => ({ class: 'person', confidence: Math.max(0, Math.min(1, t.box.score ?? 0.5)) }))
     const asTarget = (t: Target) => {
       if (t.kind === 'marker') return cards[t.code]?.card ? { code: t.code, label: label(t) } : null
       const tr = trackById(t.track)
@@ -712,8 +786,10 @@ export default function Scan() {
       // who has left the picture no longer blocks the target that IS in view
       const gone = sel.kind === 'person' && !(trackById(sel.track) && now - trackById(sel.track)!.lastSeen < 1500)
       if (gone) { setSelected(null); selectedRef.current = null }
-      else if (sel.kind === 'person') return { none: 'The selected person is not identified (no clear face match) - nothing about them can be looked up.' }
+      else if (sel.kind === 'person') return { seen: people().slice(0, 1), label: 'unidentified person' }
     }
+    if (!ABOUT_PICTURE.test(question)) return { label: '' }         // "How warm is the lab?" needs no target
+
     const cands: Target[] = [
       ...inView.filter(c => cards[c]?.card).map(c => ({ kind: 'marker' as const, code: c })),
       ...tracker.current.tracks.filter(t => t.identity && now - t.lastSeen < 1500).map(t => ({ kind: 'person' as const, track: t.id })),
@@ -724,16 +800,13 @@ export default function Scan() {
       const r = asTarget(lastTarget.current.t)
       if (r) return r
     }
-    // no marker, but the box look-up saw a known enclosure in the last 5 s (2026-10-28, owner: "Tell me more" said
-    // "nothing identified" under "looks like the reusable bin"): a CLASS-level answer - no asset ID, no live data
-    // (docs/VISUAL_AI_PLAN.md, identity rule 3)
-    const ab = apBox.current
-    if (ab && now - ab.at < 5000) {
-      const what = ab.cls === 'reusable_items_dock' ? 'the reusable items bin (the NFC check-out / return station)'
-        : ab.cls.replace(/_/g, ' ')
-      return { none: `This looks like ${what} - recognised from its appearance only, not confirmed. Scan its QR marker to see its live data (what is checked out and what is available).` }
-    }
-    return { none: '' }
+    // no marker: the kinds of things the detector shows. The answer then says "looks like" (identity rule 3 of
+    // docs/VISUAL_AI_PLAN.md: a look is never an exact asset)
+    const lk = looksRef.current && now - looksRef.current.at < LOOK_MS ? looksRef.current.list : []
+    const first = lk.find(l => l.cls === lookSel)
+    const seen = [...(first ? [first] : lk)].map(l => ({ class: l.cls, confidence: l.confidence }))
+    const all = [...seen, ...people()].slice(0, 12)
+    return all.length ? { seen: all, label: seen.length === 1 ? guides[seen[0].class]?.name ?? '' : '' } : { label: '' }
   }
 
   // pins: one per marker in view and per tracked person (positions are set by draw(), not by React)
@@ -748,6 +821,8 @@ export default function Scan() {
   // the panel below the picture: the selection, else the only target in view
   const autoCard = !selected && inView.length === 1 ? cards[inView[0]]?.card ?? null : null
   const namedTracks = tracks.filter(t => t.name)
+  const known = looks.filter(l => guides[l.cls])
+  const lookGuide = known.length ? guides[(known.find(l => l.cls === lookSel) ?? known[0]).cls] : null
   const autoPerson = !selected && namedTracks.length === 1 ? trackById(namedTracks[0].id)?.identity?.person ?? null : null
 
   return (
@@ -755,7 +830,6 @@ export default function Scan() {
       <div className="flex items-center gap-2 flex-wrap">
         <ScanLine className="text-accent-300" size={20} />
         <h1 className="text-[18px] font-semibold text-white">Live Smart Lab camera</h1>
-        <span className="text-[12px] text-slate-400">Point at a marker or a person - the live record appears on it. Tap to select, then ask.</span>
         <Link to="/scan/markers" className="ml-auto btn-ghost btn-sm"><QrCode size={14} /> Markers</Link>
         <Link to="/phone-setup" className="btn-ghost btn-sm"><Smartphone size={14} /> Phone setup</Link>
       </div>
@@ -773,7 +847,7 @@ export default function Scan() {
           <button key={p.key} ref={el => { if (el) pinEls.current.set(p.key, el); else pinEls.current.delete(p.key) }}
                   type="button" onClick={e => { e.stopPropagation(); select(isSel(p.t) ? null : p.t) }}
                   style={{ display: 'none' }}
-                  className={`absolute left-0 top-0 max-w-[220px] rounded-lg border px-2 py-1 text-left text-[11.5px] leading-tight shadow-lg backdrop-blur
+                  className={`absolute left-0 top-0 max-w-[220px] rounded-lg border px-2 py-1 text-left text-[12.5px] leading-tight shadow-lg backdrop-blur
                     ${isSel(p.t) ? 'border-white bg-ink-900/90 ring-2 ring-accent-400/70' : 'border-ink-500/70 bg-ink-950/75'}`}>
             {'card' in p ? (p.card
               ? <><span className="block font-semibold text-white truncate">{p.card.name}</span>
@@ -781,17 +855,16 @@ export default function Scan() {
                   {p.card.live?.type === 'robot' && isSel(p.t) && <div className="mt-1 w-[200px]"><RobotBars live={p.card.live} compact /></div>}</>
               : <span className="text-amber-200">{p.err ? 'unidentified marker' : 'looking up…'}</span>)
               : <span className={p.name ? 'font-semibold text-emerald-200' : p.conflict ? 'text-amber-200' : 'text-sky-200'}>
-                  {p.name ? `${p.name} · face ${p.face ?? '?'}%` : `${p.conflict ? 'person · identity unclear' : 'person'} ${p.score}%`}
-                  {!p.name && !p.conflict && <span className="block text-[10px] font-normal text-slate-400">checking face…</span>}</span>}
+                  {p.name ? `${p.name} · face ${p.face ?? '?'}%` : 'Unidentified person'}</span>}
           </button>))}
-        {!running && <div className="absolute inset-0 grid place-items-center text-slate-400 text-[13px]">
-          {starting ? 'Starting the camera…' : 'Camera off'}</div>}
+        {!running && <div className="absolute inset-0 grid place-items-center px-6 text-center text-slate-300 text-[15px]">
+          {starting ? 'Starting the camera…' : 'Start the camera and point it at a device or its marker.'}</div>}
         {running && paused && <span className="absolute top-2 left-2"><Chip tone="warn">PAUSED</Chip></span>}
         {running && source === 'file' && <span className="absolute top-2 left-2"><Chip tone="warn">RECORDED TEST VIDEO</Chip></span>}
         {/* 2026-10-28 (owner: "the Tell me more button should be higher - I scroll down to press it"): the voice
             controls float on the picture itself, so the target stays in view while asking */}
         {running && boxHint.startsWith('Looks like') && inView.length === 0 &&
-          <span className="absolute top-2 left-1/2 -translate-x-1/2 max-w-[90%] rounded-lg bg-sky-900/85 border border-sky-400/50 px-2.5 py-1 text-[12px] text-sky-100 text-center">{boxHint}</span>}
+          <span className="absolute top-2 left-1/2 -translate-x-1/2 max-w-[90%] rounded-lg bg-sky-900/85 border border-sky-400/50 px-2.5 py-1 text-[14px] text-sky-100 text-center">{boxHint}</span>}
         {/* 2026-10-28 (owner): glass controls ON the live picture + a centred glass caption with who is speaking */}
         {running && (caption || vPhase !== 'idle') && <div className="absolute bottom-[76px] inset-x-3 flex justify-center pointer-events-none">
           <div className="max-w-[92%] rounded-2xl border border-white/25 bg-white/10 px-4 py-2.5 text-center shadow-xl"
@@ -800,7 +873,7 @@ export default function Scan() {
               : vPhase === 'transcribing' ? <span className="text-[15px] font-bold text-white">Turning your voice into text…</span>
               : vPhase === 'thinking' ? <span className="text-[15px] font-bold text-white">Lab assistant is looking it up…</span>
               : <>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-200">{caption.startsWith('You: ') ? 'You' : 'Lab assistant'}</div>
+                  <div className="text-[13px] font-semibold text-sky-200">{caption.startsWith('You: ') ? 'You' : 'Lab assistant'}</div>
                   <div className="text-[15px] font-bold leading-snug text-white">{caption.replace(/^You: /, '')}</div>
                 </>}
           </div></div>}
@@ -814,7 +887,7 @@ export default function Scan() {
           <button type="button" aria-label="Zoom in" title="Zoom in" className="glass-btn"
                   disabled={zoom >= (zoomCaps.current?.max ?? 4)}
                   onClick={e => { e.stopPropagation(); void applyZoom(+(zoom * 1.5).toFixed(2)) }}><ZoomIn size={18} /></button>
-          <button type="button" aria-label={`Zoom ${zoom.toFixed(1)}x - tap for 1x`} title="Back to 1x" className="glass-btn !text-[11px] font-bold"
+          <button type="button" aria-label={`Zoom ${zoom.toFixed(1)}x - tap for 1x`} title="Back to 1x" className="glass-btn !text-[12.5px] font-bold"
                   onClick={e => { e.stopPropagation(); void applyZoom(1) }}>{zoom.toFixed(1)}x</button>
           <button type="button" aria-label="Zoom out" title="Zoom out" className="glass-btn"
                   disabled={zoom <= (zoomCaps.current?.min ?? 1)}
@@ -844,20 +917,17 @@ export default function Scan() {
         <label className="btn-ghost cursor-pointer"><FileVideo size={15} /> Test video
           <input type="file" accept="video/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) void begin({ file: f }); e.target.value = '' }} /></label>
       </div>
-      {error && <p className="text-[12.5px] text-bad-soft">{error}</p>}
-      {note && <p className="text-[12px] text-warn-soft">{note}</p>}
-      {boxHint && <p className="text-[12.5px] text-sky-200">{boxHint}</p>}
-      {running && <p className="text-[11px] text-slate-500">Markers: {stats.decoder}, {stats.decodeMs} ms per check
-        {peopleOn && ` · people: detector ${stats.peopleMs} ms, round trip ${stats.peopleRtt} ms · face check ${stats.faceMs} ms`}
-        {peopleOn && stats.peopleSent + stats.peopleReused > 0 && ` · uploads saved while still: ${stats.peopleReused} of ${stats.peopleSent + stats.peopleReused}`}
-        {' '}- a person is named only on a clear face match of their own box; anything less stays "person".</p>}
+      {error && <p className="text-[14px] text-bad-soft">{error}</p>}
+      {note && <p className="text-[14px] text-warn-soft">{note}</p>}
+      {boxHint && <p className="text-[14px] text-sky-200">{boxHint}</p>}
+      {running && isAdmin(user) && <Measured read={measured} />}
 
       {pins.length > 1 && <div className="flex flex-wrap gap-1.5 items-center">
-        <span className="text-[12px] text-slate-400">In view:</span>
+        <span className="text-[13.5px] text-slate-400">In view:</span>
         {pins.map(p => <button key={p.key} onClick={() => select(isSel(p.t) ? null : p.t)}
-          className={`text-[12px] px-2 py-1 rounded-md border ${isSel(p.t) ? 'border-accent-400 text-white bg-accent-500/15' : 'border-ink-600 text-slate-400'}`}>
+          className={`text-[13.5px] px-2.5 py-1.5 rounded-md border ${isSel(p.t) ? 'border-accent-400 text-white bg-accent-500/15' : 'border-ink-600 text-slate-400'}`}>
           {label(p.t)}</button>)}
-        {selected && <button className="text-[12px] text-slate-400 inline-flex items-center gap-1" onClick={() => select(null)}><X size={12} /> clear</button>}
+        {selected && <button className="text-[13.5px] text-slate-400 inline-flex items-center gap-1" onClick={() => select(null)}><X size={13} /> clear</button>}
       </div>}
 
       <LiveHistory />
@@ -866,9 +936,14 @@ export default function Scan() {
       {(selPerson || autoPerson) && <LiveTargetPanel person={selPerson ?? autoPerson} />}
       {(selCard || autoCard) && <LiveTargetPanel card={selCard ?? autoCard} />}
       {selected?.kind === 'person' && !selPerson && <div className="card p-3 text-[13px] text-slate-400">
-        Person #{selected.track}: not identified - no clear face match yet (or the face is not visible). Nothing is shown about them.</div>}
-      {!selected && !autoCard && running && !inView.length && <p className="text-[12.5px] text-slate-500">No marker in view. Unmarked
-        equipment stays unidentified - the camera never guesses which device it is from its look.</p>}
+        Unidentified person: no clear face match, so nothing is shown about them.</div>}
+      {!selected && !autoCard && lookGuide && <LookCard g={lookGuide} sure={(looks.find(l => l.cls === lookGuide.class)?.confidence ?? 0) >= 0.6} />}
+      {!selected && !autoCard && known.length > 1 && <div className="flex flex-wrap gap-1.5 items-center">
+        <span className="text-[13.5px] text-slate-400">Also in view:</span>
+        {known.filter(l => l.cls !== lookGuide?.class).map(l => <button key={l.cls} onClick={() => setLookSel(l.cls)}
+          className="text-[13.5px] px-2.5 py-1.5 rounded-md border border-ink-600 text-slate-300 hover:text-white">{guides[l.cls].name}</button>)}</div>}
+      {!selected && !autoCard && !lookGuide && running && !inView.length && <p className="text-[14px] text-slate-400">Nothing known in view.
+        Point the camera at a device or its marker.</p>}
     </div>
   )
 }
@@ -879,11 +954,42 @@ export default function Scan() {
  * that moment -> the answer on screen and spoken by the local voice (mutable). The conversation is this camera
  * session's only; nothing is recorded in the background; Cancel stops the request and the speech.
  */
-function LiveVoice({ resolve }: { resolve: () => { code?: string; ticket?: string; label: string } | { ambiguous: string[] } | { none: string } }) {
+/** Measured speed of this camera session, for administrators only. */
+function Measured({ read }: { read: () => ReturnType<ScanStats['read']> & { pictures: { shown: number; dropped: number; perSecond: number } | null; memoryMB: number | null } }) {
+  const [open, setOpen] = useState(false)
+  const [, again] = useState(0)
+  useEffect(() => {
+    if (!open) return
+    const t = window.setInterval(() => again(n => n + 1), 1000)
+    return () => window.clearInterval(t)
+  }, [open])
+  const r = open ? read() : null
+  const line = (label: string, m?: { p50: number; p95: number }) => m && <li>{label}: {m.p50} ms (95 % within {m.p95} ms)</li>
+  return (
+    <details className="text-[13px] text-slate-400" onToggle={e => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary className="cursor-pointer">Measured speed</summary>
+      {r && <ul className="mt-1 space-y-0.5 tnum">
+        {r.pictures && <li>Pictures: {r.pictures.perSecond} per second, {r.pictures.dropped} dropped</li>}
+        <li>Checks per second: markers {r.perSecond.markers}, people {r.perSecond.people}, devices {r.perSecond.look}</li>
+        {line('Marker check on this phone', r.ms.decode)}
+        {line('People answer', r.ms.peopleRtt)}
+        {line('Device answer', r.ms.lookRtt)}
+        {line('Age of the people boxes', r.ms.peopleAge)}
+        {line('Age of the device boxes', r.ms.lookAge)}
+        {line('Age of the marker frames', r.ms.markerAge)}
+      </ul>}
+    </details>)
+}
+
+/** The face card of the scan still names its sources with a label. */
+const plainSources = (list: ScanAnswer['sources']): AnswerParts['sources'] =>
+  list?.flatMap(s => s.title || s.label ? [{ title: (s.title ?? s.label)!, kind: s.kind ?? 'live_record', date: s.date ?? null }] : [])
+
+function LiveVoice({ resolve }: { resolve: (question: string) => Resolved }) {
   const [voice, setVoice] = useState<VoiceStatus | null>(null)
   const [phase, setPhase] = useState<'idle' | 'recording' | 'transcribing' | 'thinking'>('idle')
   const [q, setQ] = useState('')
-  const [turns, setTurns] = useState<{ q: string; a: string; target: string | null; ms?: number; intent?: string; sources?: ScanAnswer['sources']; err?: boolean }[]>([])
+  const [turns, setTurns] = useState<(Omit<AnswerParts, 'sources'> & { q: string; a: string; target: string | null; sources?: AnswerParts['sources']; err?: boolean })[]>([])
   const [muted, setMuted] = useState(() => { try { return localStorage.getItem('smartlab.liveMute') === '1' } catch { return false } })
   const [speaking, setSpeaking] = useState(false)
   const [blocked, setBlocked] = useState(false)
@@ -893,7 +999,6 @@ function LiveVoice({ resolve }: { resolve: () => { code?: string; ticket?: strin
   // the spoken answers need only the server voice, not a microphone: the status is read on every device (2026-10-27:
   // on the iPhone it was read only when recording was possible, so answers fell to the browser voice = silence)
   useEffect(() => { voiceStatus().then(setVoice).catch(() => setVoice(null)) }, [])
-  const [spokeWith, setSpokeWith] = useState<string | null>(null)
   useEffect(() => () => { rec.current?.cancel(); ac.current?.abort(); stopSpeaking() }, [])
   // no page scroll on a new answer (owner 2026-10-28: "keep seeing the live screen"); the caption shows it on the picture
   // the floating buttons on the camera picture (2026-10-28) drive the same actions as the buttons below
@@ -922,7 +1027,6 @@ function LiveVoice({ resolve }: { resolve: () => { code?: string; ticket?: strin
     setBlocked(false); setSpeaking(true)
     // status not known yet -> still try the lab's voice first (it falls back to the browser voice by itself)
     void speak(spokenSummary(text), voice ? !!voice.tts : true).then(how => {
-      setSpokeWith(how === 'piper' ? 'lab voice (Piper)' : how === 'browser' ? 'browser voice' : 'no voice')
       if (how !== 'browser') setSpeaking(false)
     })
   }
@@ -930,21 +1034,20 @@ function LiveVoice({ resolve }: { resolve: () => { code?: string; ticket?: strin
     const text = question.trim()
     if (text.length < 2 || phase === 'thinking') return
     stopSpeaking(); setSpeaking(false)
-    const t = resolve()
+    const t = resolve(text)
     if ('ambiguous' in t) {
       const a = `I can see ${t.ambiguous.join(' and ')}. Tap the one you mean, then ask again.`
       setTurns(ts => [...ts, { q: text, a, target: null }]); say(a); return
     }
-    if ('none' in t && t.none) { setTurns(ts => [...ts, { q: text, a: t.none, target: null }]); say(t.none); return }
     setPhase('thinking')
     const c = new AbortController(); ac.current = c
     const history = turns.slice(-3).flatMap(x => [{ role: 'user' as const, content: x.q }, { role: 'assistant' as const, content: x.a }])
     try {
-      const r = await scanAsk(text, 'code' in t || 'ticket' in t ? { code: (t as { code?: string }).code, ticket: (t as { ticket?: string }).ticket } : {},
-                              history, c.signal)
-      setTurns(ts => [...ts, { q: text, a: r.answer, target: 'label' in t ? t.label : null, ms: r.ms, intent: r.intent, sources: r.sources }])
+      const r = await scanAsk(text, { code: t.code, ticket: t.ticket, seen: t.seen }, history, c.signal)
+      setTurns(ts => [...ts, { q: text, a: r.answer, target: t.label || null, details: r.details, limitations: r.limitations,
+                               suggested_followup: r.suggested_followup, suggestions: r.suggestions, route: r.route, sources: plainSources(r.sources) }])
       logHistory('answer', 'q', `${text} → ${r.answer.replace(/\s+/g, ' ').slice(0, 140)}${r.answer.length > 140 ? '…' : ''}`)
-      say(r.answer)
+      say(spokenText(r))
     } catch (e) {
       if (!c.signal.aborted) setTurns(ts => [...ts, { q: text, a: e instanceof Error ? e.message : 'The question failed', target: null, err: true }])
     } finally { setPhase('idle'); ac.current = null }
@@ -984,10 +1087,8 @@ function LiveVoice({ resolve }: { resolve: () => { code?: string; ticket?: strin
     if (phase === 'idle') void startRec()
   }
   useEffect(() => { window.dispatchEvent(new CustomEvent('smartlab:voice-phase', { detail: phase })) }, [phase])
-  const status = phase === 'recording' ? 'Listening… tap again to ask' : phase === 'transcribing' ? 'Transcribing (local)…'
-    : phase === 'thinking' ? 'Looking it up…' : speaking ? 'Speaking…'
-    : muted ? 'Spoken answers are OFF - tap the speaker to turn them on'
-    : spokeWith ? `Ask about what the camera shows · last answer spoken with the ${spokeWith}` : 'Ask about what the camera shows'
+  const status = phase === 'recording' ? 'Listening… tap again to ask' : phase === 'transcribing' ? 'Writing down what you said…'
+    : phase === 'thinking' ? 'Looking it up…' : speaking ? 'Speaking…' : ''
 
   return (
     <div className="card p-3 space-y-2">
@@ -1008,18 +1109,15 @@ function LiveVoice({ resolve }: { resolve: () => { code?: string; ticket?: strin
       </div>
       <form onSubmit={submit} className="flex gap-2">
         <input className="input flex-1" value={q} onChange={e => setQ(e.target.value)} maxLength={500}
-               placeholder='e.g. "Tell me more", "What is joint 3 doing?", "How much is left?", "Who is this?"' />
+               placeholder="Ask about what you see…" aria-label="Question about the picture" />
         <button className="btn-primary" disabled={q.trim().length < 2 || phase === 'thinking'} aria-label="Ask"><Send size={15} /></button>
       </form>
       {turns.length > 0 && <div className="max-h-72 overflow-y-auto space-y-2.5 pr-1">
-        {turns.map((t, i) => <div key={i} className="space-y-1">
-          <div className="text-[12.5px] text-slate-400">You: <span className="text-slate-200">{t.q}</span>
+        {turns.map((t, i) => <div key={i} data-turn className="space-y-1">
+          <div className="text-[13.5px] text-slate-400">You: <span className="text-slate-200">{t.q}</span>
             {t.target && <span className="text-slate-500"> · about {t.target}</span>}</div>
           <div className={t.err ? 'text-[13px] text-warn-soft' : ''}>{t.err ? t.a : <AiText text={t.a} />}</div>
-          {(t.ms != null || t.sources?.length) && <div className="text-[10.5px] text-slate-500">
-            {t.intent === 'model' ? 'local AI with the live record as context' : t.intent ? `from the live record (${t.intent})` : ''}
-            {t.ms != null ? ` · ${(t.ms / 1000).toFixed(2)} s` : ''}
-            {t.sources?.map((s, j) => <span key={j}> · {s.label}: {s.quality}{s.at ? ` @ ${new Date(s.at).toLocaleTimeString()}` : ''}</span>)}</div>}
+          {!t.err && <><AnswerExtras a={t} busy={phase !== 'idle'} onAsk={i === turns.length - 1 ? q => void ask(q) : undefined} /><AnswerFoot a={t} /></>}
         </div>)}
         <div ref={end} />
       </div>}
@@ -1043,12 +1141,12 @@ function LiveHistory() {
     <div className="card p-3">
       <div className="flex items-center justify-between mb-1.5">
         <div className="text-[13px] font-semibold text-white">Live history</div>
-        <button type="button" className="text-[11.5px] text-slate-400 hover:text-white"
+        <button type="button" className="text-[13px] text-slate-400 hover:text-white"
                 onClick={() => { HIST.length = 0; histLast.clear(); force(n => n + 1) }}>Clear</button>
       </div>
       <ul className="space-y-1 max-h-56 overflow-y-auto">
         {HIST.map((h, i) => (
-          <li key={h.at + ':' + i} className="text-[12.5px] text-slate-200 flex gap-2">
+          <li key={h.at + ':' + i} className="text-[13.5px] text-slate-200 flex gap-2">
             <span className="tnum text-slate-500 shrink-0">{new Date(h.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
             <span aria-hidden>{h.icon ?? icon[h.kind]}</span><span className="min-w-0">{h.text}</span>
           </li>))}

@@ -64,8 +64,7 @@ export default function Incidents() {
     shown.map(i => ({ ...i, similar: 1, oldest: i.created_at }))
   return (
     <div>
-      <PageHeader eyebrow="Operations" title="Incidents"
-        sub="Every alert as an incident: acknowledge, assign, record what was done, close with a reason. A condition that repeats is ONE incident with a count; the original events stay in their own records." />
+      <PageHeader eyebrow="Operations" title="Incidents" />
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <select className="input !py-1.5 w-auto" value={state} onChange={e => setState(e.target.value)}>
           <option value="ACTIVE">Active (not resolved)</option><option value="">All</option>
@@ -168,7 +167,7 @@ function IncidentDrawer({ id, onClose, onChange }: { id: number; onClose: () => 
             <div className="flex items-center gap-2"><Search size={14} className="text-accent-300" />
               <span className="label">Investigation</span>
               <button className="btn-ghost btn-sm ml-auto" disabled={invBusy} onClick={investigate}>{invBusy ? 'Checking…' : inv ? 'Again' : 'Investigate'}</button></div>
-            {!inv && <p className="text-[12px] text-slate-500">Ranks explanations from the records (other devices failing at the same time, what this one depends on, portal restarts, repeats). Correlation, not proof.</p>}
+            {!inv && <p className="text-[12px] text-slate-500">Likely causes from the records, not proof.</p>}
             {inv && <>
               <p className="text-[11.5px] text-slate-500">{inv.statement} Earliest related warning: {new Date(inv.earliest_warning).toLocaleString()}.</p>
               <ol className="space-y-2">{inv.hypotheses.map(h => <li key={h.id} className="rounded-lg border border-ink-600 p-2 text-[12.5px]">

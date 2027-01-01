@@ -28,8 +28,7 @@ const QUALITY: Record<InventoryBin['quality'], { tone: 'ok' | 'warn' | 'idle' | 
 export default function Inventory() {
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Robotics Lab" title="Inventory"
-        sub="Consumables are weighed; reusable items live in the NFC smart bin." />
+      <PageHeader eyebrow="Robotics Lab" title="Inventory" />
       <ConsumableBins />
       <ReusableItems />
     </div>
@@ -59,7 +58,6 @@ export function ConsumableBins() {
 
       <section>
         <SectionTitle icon={<Scale size={15} />}
-          sub="Weighed; a quantity is shown only once the bin is calibrated."
           action={<button className="btn-primary btn-sm" onClick={() => setCreating(true)}><Plus size={14} /> New bin</button>}>
           Consumable bins</SectionTitle>
         {!bins ? <Spinner label="Loading bins" />
@@ -81,20 +79,22 @@ export function ConsumableBins() {
                       <div className="label">Quantity</div>
                       <div className="font-display text-3xl text-white tnum">
                         {/* 2026-11-17: the LIVE count while the weight moves, the booked count once it settles */}
-                        {b.qty_live != null && !b.settled
+                        {b.odd_weight ? '—' : b.qty_live != null && !b.settled
                           ? <span className="text-warn-soft">~{b.qty_live}</span>
                           : b.qty_est !== null ? <>~{b.qty_est}{b.qty_err !== null &&
                           <span className="text-base text-slate-400"> ±{b.qty_err}</span>}</> : '—'}</div>
-                      {b.qty_live != null && !b.settled &&
+                      {!b.odd_weight && b.qty_live != null && !b.settled &&
                         <div className="text-[11.5px] text-warn-soft">settling… (booked {b.qty_est ?? '—'})</div>}
                     </div>
                     <div>
                       <div className="label">Mass</div>
-                      <div className="text-xl text-slate-200 tnum">{b.mass_g !== null ? `${b.mass_g.toFixed(1)} g` : '—'}</div>
+                      <div className="text-xl text-slate-200 tnum">{(b.live_mass_g ?? b.mass_g) != null ? `${(b.live_mass_g ?? b.mass_g)!.toFixed(1)} g` : '—'}</div>
                     </div>
                   </div>
                   <div className="mt-3 text-[12px] text-slate-400">
-                    {!b.calibrated ? <span className="text-warn-soft">Not calibrated - mass only</span>
+                    {b.odd_weight ? <span className="text-warn-soft">{b.odd_weight === 'CONTAINER_OFF' ? 'Container is off the scale'
+                      : 'Weighs less than the empty container: check the scale'}{b.qty_est !== null && ` · stock was ~${b.qty_est}`}</span>
+                      : !b.calibrated ? <span className="text-warn-soft">Not calibrated - mass only</span>
                       : b.low ? <span className="text-warn-soft">Low stock (reorder at {b.reorder_qty})</span>
                       : b.reorder_qty !== null ? `Reorder at ${b.reorder_qty}` : 'No reorder level'}
                     {b.measured_at && <> · {relative(b.measured_at)}</>}
@@ -131,10 +131,10 @@ function BinQuickActions({ bin, onDone }: { bin: InventoryBin; onDone: () => voi
     } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Zero failed' }) }
     finally { setBusy('') }
   }
-  async function setStock() {
+  async function setStock(n: number, note: string) {
     setBusy('count'); setMsg(null)
     try {
-      const r = await api.recordBinCount(bin.id, parseInt(count, 10), 'set on the card', true)
+      const r = await api.recordBinCount(bin.id, n, note, true)
       setMsg({ ok: true, text: `Now counting from ${r.actual_count} (was ~${r.estimate ?? '—'}).` })
       setCount(''); onDone()
     } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Failed' }) }
@@ -146,10 +146,14 @@ function BinQuickActions({ bin, onDone }: { bin: InventoryBin; onDone: () => voi
         <button type="button" className="btn-ghost btn-sm" disabled={!!busy} onClick={zero}
                 title="Take the container off the platform first">
           {busy === 'zero' ? 'Zeroing…' : 'Zero scale (container off)'}</button>
+        {bin.still != null && (
+          <button type="button" className="btn-ghost btn-sm text-warn-soft" disabled={!!busy}
+                  onClick={() => setStock(bin.still!, 'nothing was taken')}
+                  title="Nothing was taken or added: count this weight as the number before">Still {bin.still}</button>)}
         <div className="flex gap-1.5 ml-auto">
           <input className="input !py-1 !text-[13px] w-24" inputMode="numeric" placeholder="Real count"
                  value={count} onChange={e => setCount(e.target.value)} />
-          <button type="button" className="btn-primary btn-sm" disabled={!!busy || !/^\d+$/.test(count)} onClick={setStock}
+          <button type="button" className="btn-primary btn-sm" disabled={!!busy || !/^\d+$/.test(count)} onClick={() => setStock(parseInt(count, 10), 'set on the card')}
                   title="Container on the scale: the portal re-anchors so this reading shows this count">
             {busy === 'count' ? 'Saving…' : 'Set as stock'}</button>
         </div>
@@ -221,9 +225,7 @@ function GuidedCalibration({ bin, onSaved, initialName, autoStart = false, onClo
   if (!running) return (
     <div className="space-y-2">
       <div className="label">Guided calibration (new container or new parts)</div>
-      <p className="text-[11.5px] text-slate-400">The bin's screen walks you through it with a countdown:
-        empty scale, empty container, then the parts and how many. Type a saved item's name to recalibrate it, or a
-        new name to add another kind of part to this scale. Moving the scale does not need this.</p>
+      <p className="text-[11.5px] text-slate-400">Follow the steps on the bin's screen. A saved name is recalibrated, a new name adds a part.</p>
       {err && <p className="text-[12px] text-warn-soft">{err}</p>}
       <div className="flex gap-2">
         <input className="input flex-1" placeholder="What goes in it, e.g. Screws M3" value={name} maxLength={64}
@@ -246,7 +248,7 @@ function GuidedCalibration({ bin, onSaved, initialName, autoStart = false, onClo
       </div>
       <ol className="flex gap-1">
         {CAL_STEPS.map((s, i) => (
-          <li key={s.key} className={`flex-1 text-center rounded-md px-1 py-1 text-[10.5px] ${i < idx ? 'bg-ok/15 text-ok-soft'
+          <li key={s.key} className={`flex-1 text-center rounded-md px-1 py-1 text-[11.5px] ${i < idx ? 'bg-ok/15 text-ok-soft'
             : i === idx ? 'bg-accent-500/20 text-accent-200 font-semibold' : 'bg-ink-700/50 text-slate-500'}`}>{s.label}</li>))}
       </ol>
       {/* Same two lines the bin's LCD shows. */}
@@ -439,8 +441,7 @@ function BinDetail({ bin, onChanged }: { bin: InventoryBin; onChanged: (b: Inven
                   <span className="ml-auto text-slate-500 shrink-0">{relative(t.recorded_at)}</span>
                 </li>))}
             </ul>}
-        <p className="mt-2 text-[11px] text-slate-500">A name appears only when exactly one person was inside
-          the lab - a correlation, not proof of who took it.</p>
+        <p className="mt-2 text-[11px] text-slate-500">A name is a hint, not proof.</p>
       </div>
     </div>
   )
@@ -465,8 +466,7 @@ function NewBin({ bins, onDone }: { bins: InventoryBin[]; onDone: () => void }) 
       {mode === 'scale' ? <CreateBin onDone={onDone} />
         : !go ? (
           <div className="space-y-3">
-            <p className="text-[12.5px] text-slate-400">Same scale and glass box, a different part. The scale keeps every
-              item's calibration: you can switch back to any of them later on the bin card.</p>
+            <p className="text-[12.5px] text-slate-400">A different part on the same scale. The old calibration is kept.</p>
             <Field label="Scale">
               <select className="input" value={scaleId} onChange={e => setScaleId(e.target.value)}>
                 {bins.map(b => <option key={b.id} value={b.id}>{b.code} - now counting {b.item_name}</option>)}</select></Field>
@@ -576,8 +576,7 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
       {msg && <p className="text-[12.5px] text-ok-soft">{msg}</p>}
       {mode === 'return' && outByWeight.length > 0 && <div className="rounded-lg border border-warn/40 p-3 space-y-1.5">
         <p className="text-[12.5px] text-warn-soft font-semibold">Not in the bin, by weight ({outByWeight.length})</p>
-        <p className="text-[12px] text-slate-400">Taken out without the portal. To put one back: scan its tag at the bin -
-          the lid opens and the weight confirms it.</p>
+        <p className="text-[12px] text-slate-400">To put one back, scan its tag at the bin.</p>
         {outByWeight.map(o => <div key={o.asset_id} className="flex gap-3 text-[13px]">
           <span className="mono text-slate-300 w-40 truncate">{o.asset_tag}</span>
           <span className="text-white flex-1 truncate">{o.name}</span>
@@ -665,20 +664,25 @@ function BinItemList() {
   return (
     <section>
       <SectionTitle icon={<Nfc size={15} />}
-        sub="Arduinos, breadboards, microcontrollers... each with an NFC sticker."
         action={<div className="flex gap-2">
           <TareReusableButton />
           <button className="btn-primary btn-sm" onClick={() => setAdding({ collection: '', kind: '' })}><Plus size={14} /> New bin</button></div>}>
         Reusable items (smart bin)</SectionTitle>
-      {rec && rec.weight_g != null && <div className={`card px-4 py-2.5 mb-4 text-[12.5px] ${rec.missing_g ? 'border-warn/40' : ''}`}>
+      {rec?.scale_ok === false && <div className="card px-4 py-2.5 mb-4 text-[13px] text-bad-soft border-bad/40">
+        The bin's scale is not working. Check its wires.</div>}
+      {rec && rec.scale_ok !== false && rec.weight_g != null && <div className={`card px-4 py-2.5 mb-4 text-[12.5px] ${rec.missing_g && rec.zero_off_g == null ? 'border-warn/40' : ''}`}>
         <span className="text-slate-300">Bin weighs <b className="text-white tnum">{rec.weight_g.toFixed(1)} g</b> · records say{' '}
           <span className="tnum">{rec.expected_g.toFixed(1)} g</span> inside</span>
-        {rec.missing_g ? <span className="text-warn-soft"> · about {rec.missing_g.toFixed(1)} g missing{rec.candidates.length
+        {rec.zero_off_g != null ? <span className="text-slate-400"> · scale is {Math.abs(rec.zero_off_g).toFixed(0)} g off: tare it when the bin is empty</span>
+          : rec.missing_g ? <span className="text-warn-soft"> · about {rec.missing_g.toFixed(1)} g missing{rec.candidates.length
           ? `: probably ${rec.candidates.map(c => `${c.name} (${c.mass_g.toFixed(0)} g)`).join(' or ')}` : ' (no single item matches)'}.
           It was taken without the portal - scan its tag at the bin to put it back.</span>
           : rec.extra_g ? <span className="text-warn-soft"> · {rec.extra_g.toFixed(1)} g more than recorded (something put in by hand?)</span>
           : <span className="text-ok-soft"> · matches</span>}
         {rec.unknown_mass.length > 0 && <span className="text-slate-500"> · not weighed yet: {rec.unknown_mass.join(', ')}</span>}
+        {rec.last_change && <div className="mt-1 text-slate-300">
+          {rec.last_change.grams != null && <b className="text-white tnum">{rec.last_change.grams > 0 ? '+' : ''}{rec.last_change.grams.toFixed(1)} g</b>}
+          {' '}{rec.last_change.text} · {relative(rec.last_change.at)}</div>}
       </div>}
       {!assets ? <Spinner /> : !assets.length
         ? <EmptyState icon={<Boxes size={18} />} title="No bin items yet"

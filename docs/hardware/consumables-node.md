@@ -26,5 +26,5 @@ LCD line 1 shows the item name (or the bin code); line 2 shows the mass and the 
 | Item | Status |
 |---|---|
 | Firmware, portal integration, LCD format | Implemented; device registered and used in the lab |
-| Calibration accuracy, noise, drift | **Not measured**: the calibration table in docs/BRINGUP_LOG.md (Phase 3) is still empty |
-| README header "not yet run on hardware" | Outdated wording, kept until the measurement table is filled |
+| Noise of a still bin | Median standard deviation 0.025 g ([record](hardware-validation.md)) |
+| Accuracy against a reference scale, drift over months | **Not measured** |

@@ -342,6 +342,18 @@ def _day(dt) -> str:
     return _utc(dt).astimezone(_tz()).strftime("%d %b")
 
 
+def repeat_text(found: list[dict], days: int, limit: int = 3) -> str:
+    """2026-12-29 (owner: "simpler and straighter to the point"): what repeats and the first step against each."""
+    rows = []
+    for i in found[:limit]:
+        times = "" if str(i["count"]) in i["title"] else f" ({i['count']} times)"
+        when = "" if i["ongoing"] or not i.get("last") else f", last on {_day(i['last'])}"
+        rows.append(f"**{i['title']}**{times}{when}. Fix: {i['steps'][0].rstrip('.')}.")
+    more = len(found) - limit
+    return (f"**{len(found)} problem{'s keep' if len(found) != 1 else ' keeps'} repeating** (last {days} days)"
+            + (f". The {limit} most important:\n" if more > 0 else ":\n") + _bullets(rows))
+
+
 def plan_text(found: list[dict], days: int, limit: int = 5) -> str:
     """The 'what should we fix / how do we do better' answer: each repeated
     problem with its evidence, likely cause, steps and a 'done when' check."""
@@ -420,13 +432,13 @@ def management_report(db: Session, period: str = "weekly", end_day: Optional[dat
 def occupancy(db: Session) -> list[dict]:
     """Who is inside each lab now (open sessions), by role."""
     labs = {l.id: l for l in db.scalars(select(Lab).order_by(Lab.code)).all()}
-    inside: dict[int, list[User]] = defaultdict(list)
+    inside: dict[int, list[tuple[User, datetime]]] = defaultdict(list)
     for s in db.scalars(select(AccessSession).where(AccessSession.ended_at.is_(None))).all():
         u = db.get(User, s.user_id)
         if u:
-            inside[s.lab_id].append(u)
+            inside[s.lab_id].append((u, s.started_at))
     return [{"lab_code": labs[lid].code, "lab_name": labs[lid].name,
-             "people": [{"name": u.full_name, "role": u.role.value} for u in people]}
+             "people": [{"name": u.full_name, "role": u.role.value, "since": since} for u, since in people]}
             for lid, people in inside.items() if lid in labs]
 
 
@@ -587,6 +599,10 @@ def _answer(text: str, intent: str, link: Optional[dict] = None, charts: Optiona
 def quick_answer(db: Session, user: User, question: str) -> Optional[dict]:
     """An exact answer from the database, or None to let the language model answer."""
     staff = user.role in (Role.ADMIN, Role.LAB_STAFF)
+    from app.services import agent_simple       # 2026-12-29: where is X, how is the count made - one or two sentences
+    direct = agent_simple.answer(db, question, staff)
+    if direct is not None:
+        return direct
     # the whole-lab answers added 2026-10-27 come before the door-only history (it read "today's summary" as a door report)
     if staff:                                   # 2026-11-23: whole-question matches about measurements and node health
         from app.services import metrics
@@ -756,7 +772,7 @@ def quick_answer(db: Session, user: User, question: str) -> Optional[dict]:
         lines = [f"**{c}**: " + ", ".join(f"{p['name']} ({role.get(p['role'], p['role'])})" for p in o["people"])
                  for c, o in occ.items()]
         lines.append("Empty: " + (", ".join(empty) if empty else "none"))
-        return _answer("**Who is where now** (open door sessions):\n" + _bullets(lines), intent)
+        return _answer("**Who is where now:**\n" + _bullets(lines), intent)
 
     if intent in ("report_weekly", "report_monthly"):
         period = "monthly" if intent == "report_monthly" else "weekly"
@@ -769,14 +785,17 @@ def quick_answer(db: Session, user: User, question: str) -> Optional[dict]:
         # 2026-10-27: the proactive findings first (confirmed / possible, with evidence), then the 30-day plan
         from app.services import proactive
         pro = proactive.current(db)["items"]
-        head = ("**Right now** (confirmed = the records show it; possible = unusual, check first):\n" + _bullets(
-            [f"{i['level'].lower()}: {i['title']} - {i['suggestion']}" for i in pro[:6]]) + "\n\n") if pro else ""
+        # what is unusual NOW only when that is the question; "possible" findings are named as such
+        now_too = re.search(r"\b(unusual|anomal\w*|insights?|check|suggest\w*|recommend\w*|today|now)\b", question.lower())
+        head = ("**Right now:**\n" + _bullets(
+            [f"{'Possibly: ' if i['level'].upper() != 'CONFIRMED' else ''}{i['title']}. {i['suggestion']}" for i in pro[:3]])
+            + "\n\n") if pro and now_too else ""
         start = now - timedelta(days=30)
         found = insights(db, start, now)
         if not found:
-            return _answer(head + "Nothing has repeated enough to flag in the last 30 days.", intent)
-        return _answer(head + plan_text(found, 30), intent,
-                       {"label": "Open the monthly report (PDF)", "to": "/report?period=monthly"})
+            return _answer(head + "**Nothing keeps repeating** (last 30 days).", intent)
+        return _answer(head + repeat_text(found, 30), intent,
+                       {"label": "Open the full plan (monthly report)", "to": "/report?period=monthly"})
 
     if intent == "system":
         from app.services import system_analytics
@@ -789,7 +808,7 @@ def quick_answer(db: Session, user: User, question: str) -> Optional[dict]:
             if sec is None:
                 return "never"
             return f"{round(sec / 60)} min ago" if sec < 7200 else f"{round(sec / 3600)} h ago" if sec < 172800 else f"{round(sec / 86400)} days ago"
-        lines = [f"{names[k]}: **{f['state']}** - last record {ago(f['age_s'])} ({f['records']:,} total, table `{f['source']}`)"
+        lines = [f"{names[k]}: **{f['state']}**, last record {ago(f['age_s'])}"
                  for k, f in d["freshness"].items()]
         env = [x for x in d["environment"]["series"] if "temperature_avg" in x]
         last_env = (f"\nLatest daily environment average ({env[-1]['day']}): {env[-1]['temperature_avg']} °C, "
@@ -816,14 +835,18 @@ def quick_answer(db: Session, user: User, question: str) -> Optional[dict]:
         occ = occupancy(db)
         seen = _camera_activity(db, now)
         role = {"ADMIN": "admin", "LAB_STAFF": "staff", "STUDENT": "student"}
-        lines = [f"**{o['lab_code']}**: {len(o['people'])} - "
-                 + ", ".join(f"{p['name']} ({role.get(p['role'], p['role'])})" for p in o["people"]) for o in occ]
-        text = ("**By the door records:**\n" + _bullets(lines)) if lines else "Nobody is inside any lab right now (by the door records)."
+        lines, n = [], sum(len(o["people"]) for o in occ)
+        for o in occ:
+            for p in o["people"]:
+                old = now - _utc(p["since"]) > timedelta(hours=12)      # an entry without an exit is no proof forever
+                since = f"since {_when(p['since'])}, no exit recorded" if old else f"since {_hm(p['since'])}"
+                lines.append(f"{p['name']} ({role.get(p['role'], p['role'])}), {o['lab_name']}, {since}")
+        text = (f"**{n} {'person is' if n == 1 else 'people are'} inside:**\n" + _bullets(lines[:12])
+                + (f"\nand {n - 12} more" if n > 12 else "")) if lines else "**Nobody is in the labs.**"
         if seen:
-            text += ("\n\n**What the cameras see now** (names only where the evidence names someone; \"?\" = a guess):\n"
-                     + _bullets(seen))
+            text += "\n\n**The cameras see** (\"?\" = a guess):\n" + _bullets(seen)
         elif intent == "activity_now":
-            text += "\n\nNo camera is reporting people right now."
+            text += "\nNo camera sees anyone right now."
         return _answer(text, intent)
 
     if intent == "offline":
@@ -831,44 +854,45 @@ def quick_answer(db: Session, user: User, question: str) -> Optional[dict]:
         off = [d for d in devices if is_fresh(d, now) is False]
         if not off:
             return _answer("Every device that has reported is online.", intent)
-        return _answer("**Offline now:**\n" + _bullets(
-            [f"{d.name} ({d.device_uid}) - last seen {_when(d.last_seen_at)}" for d in off]), intent)
+        return _answer(f"**{len(off)} offline now:**\n" + _bullets(
+            [f"{d.name}, last seen {_when(d.last_seen_at)}" for d in off[:12]])
+            + (f"\nand {len(off) - 12} more" if len(off) > 12 else ""), intent, {"label": "Open Devices", "to": "/admin/devices"})
 
     if intent == "environment_now":
         from app.models import Lab as LabRow
         from app.services import environment as env_svc
         labs = db.scalars(select(LabRow).order_by(LabRow.code)).all()
-        names = {"temperature": "Temperature", "humidity": "Humidity", "smoke": "Smoke / gas",
-                 "flame": "Flame", "motion": "Motion", "water_leak": "Water leak", "emergency": "Emergency button"}
-        lines, old_nodes = [], []
+        names = {"temperature": "", "humidity": "humidity", "smoke": "smoke or gas", "flame": "flame", "motion": "motion",
+                 "water_leak": "water leak", "emergency": "emergency button"}
+        # "what is the temperature?" gets the temperature, "is there a flame?" the flame; anything else gets everything
+        asked = [m for m, rx in (("temperature", r"temperature|warm|hot|cold"), ("humidity", r"humidity"), ("smoke", r"smoke|gas"),
+                                 ("flame", r"flame|fire"), ("motion", r"motion")) if re.search(rf"\b({rx})\b", question.lower())]
+        lines = []
         for lab in labs:
             v = env_svc.latest(db, lab, now)
             if v["node"] is None:
                 continue
             parts = []
+            seen = v["node"]["last_seen_at"]
+            old = seen is None or (now - _utc(seen)).total_seconds() > 300   # lab 24 Nov: 2-day-old values read as "now"
             for m, label in names.items():
                 r = v["metrics"].get(m) or {}
-                if r.get("value") is None:
+                if r.get("value") is None or (asked and m not in asked) or (old and m == "motion"):
                     continue
-                val = (f"{r['value']:.1f} {r['unit'] or ''}".strip() if m in ("temperature", "humidity")
-                       else ("DETECTED" if r["value"] >= 0.5 else "none"))
-                q = "" if r["quality"] == "VALID" else f" ({r['quality'].lower().replace('_', ' ')})"
-                parts.append(f"{label}: **{val}**{q}")
-            age = _when(v["node"]["last_seen_at"]) if v["node"]["last_seen_at"] else "never"
-            seen = v["node"]["last_seen_at"]
-            if seen is None or (now - _utc(seen)).total_seconds() > 300:      # lab 24 Nov: 2-day-old values read as "now"
-                old_nodes.append(lab.code)
-                parts = [p for p in parts if not p.startswith("Motion")]
-                lines.append(f"{lab.code} ({v['node']['device_uid']}): **no current reading** - the node is offline. "
-                             f"Last known ({age}): " + " · ".join(parts))
-                continue
-            lines.append(f"{lab.code} ({v['node']['device_uid']}, last report {age}): " + " · ".join(parts))
+                unit = {"C": "°C"}.get(r["unit"] or "", r["unit"] or "")
+                val = (f"{r['value']:.1f} {unit}".strip() + (f" {label}" if label else "") if m in ("temperature", "humidity")
+                       else (f"{label} **DETECTED**" if r["value"] >= 0.5 else f"no {label}"))
+                parts.append(val + ("" if old or r["quality"] == "VALID" else f" ({r['quality'].lower().replace('_', ' ')})"))
+            if not parts:
+                lines.append(f"**{lab.name}:** " + ("no reading, the sensor box is offline" if old else "not measured") + ".")
+            elif old:
+                lines.append(f"**{lab.name}: no live reading**, the sensor box is offline. Last known ({_when(seen) if seen else 'never'}): "
+                             + ", ".join(parts) + ".")
+            else:
+                lines.append(f"**{lab.name}:** " + ", ".join(parts) + f" (at {_hm(seen)}).")
         if not lines:
-            return _answer("No environment node has reported yet.", intent)
-        head = ("**Environment: no live reading**" if len(old_nodes) == len(lines)
-                else "**Environment now** (the node's latest readings)")
-        return _answer(head + ":\n" + _bullets(lines), intent,
-                       {"label": "Open Lab Equipment", "to": "/admin/equipment?tab=environment"})
+            return _answer("No sensor box has reported yet.", intent)
+        return _answer("\n".join(lines), intent, {"label": "Open Lab Equipment", "to": "/admin/equipment?tab=environment"})
 
     if intent == "bins_stock":
         from app.models import InventoryBin
@@ -879,42 +903,39 @@ def quick_answer(db: Session, user: User, question: str) -> Optional[dict]:
         lines = []
         for b in bins:
             o = inv.bin_out(db, b, now)
-            qty = f"**{o['qty_est']}** pieces" if o["qty_est"] is not None else "not calibrated"
-            q = "" if o["quality"] == "VALID" else f" ({o['quality'].lower().replace('_', ' ')})"
-            low = " - LOW, reorder" if o["low"] else ""
+            qty = f"**{o['qty_est']}** pieces" if o["qty_est"] is not None else "not calibrated yet"
             when = _when(o["last_reading_at"]) if o.get("last_reading_at") else "never"
-            lines.append(f"{o['item_name']} ({o['code']}): {qty}{q}, last reading {when}{low}")
-        return _answer("**Consumables** (estimated from each bin's scale):\n" + _bullets(lines), intent,
+            old = "" if o["quality"] == "VALID" else f", last weighed {when} (the bin is not reporting now)"
+            lines.append(f"{o['item_name']}: {qty}{old}" + (". Low, please reorder" if o["low"] else ""))
+        return _answer("**In the bins** (counted by weight):\n" + _bullets(lines), intent,
                        {"label": "Open Consumables", "to": "/admin/equipment?tab=consumables"})
 
     if intent == "node_capabilities":
         return _answer(
-            "What the Smart Lab nodes actually measure (docs/hardware/NODE_LCD_AND_UNIT_MAPPING.md):\n"
-            "- **Bins** weigh with a load cell (HX711), in **grams**. They do not measure capacitance, resistance, "
-            "voltage or current - a value such as 100 nF or 220 ohm is the item's **label**.\n"
-            "- The consumables **count is an estimate** derived by the portal: measured mass / unit mass.\n"
-            "- The reusable bin identifies items by their NFC tag (PN532); its scale checks the weight change.\n"
-            "- The environment node: temperature (C) and humidity (%RH) from a DHT22; the MQ-2 gas input is an "
-            "on/off alarm state, **not ppm**; flame and motion are on/off too.",
+            "The bins only weigh, in **grams**. They do not measure capacitance, resistance, voltage or current; a value "
+            "such as 100 nF is the item's **label**.\n"
+            "- Consumables: the count is an **estimate**, total weight divided by the weight of one piece.\n"
+            "- Reusable bin: a tag names the item and the weight confirms it.\n"
+            "- Room sensors: temperature and humidity as numbers; gas, flame and motion only as yes or no, **not ppm**.",
             intent, {"label": "Open Consumables", "to": "/admin/equipment?tab=consumables"})
 
     if intent == "door_status":
         doors = [d for d in refresh_liveness(db) if d.device_type == DeviceType.MASTER_CONTROLLER]
         if not doors or all(d.door_closed is None for d in doors):
-            return _answer("The door controller has not reported a door state, so I cannot say whether the door is "
-                           "open.", intent, {"label": "Open Devices", "to": "/admin/devices"})
+            return _answer("I don't know: the door has not reported whether it is open.", intent,
+                           {"label": "Open Devices", "to": "/admin/devices"})
         now = datetime.now(timezone.utc)
         lines = []
         for d in sorted(doors, key=lambda d: d.device_uid):
+            which = "The door" if len(doors) == 1 else d.name
+            state = "closed" if d.door_closed else "open"
             if d.door_closed is None:
-                lines.append(f"{d.name} ({d.device_uid}): no door state reported.")
+                lines.append(f"{which}: no state reported.")
             elif is_fresh(d, now):
-                lines.append(f"{d.name} ({d.device_uid}): door contact **{'CLOSED' if d.door_closed else 'OPEN'}** - "
-                             f"last report {_when(d.last_seen_at)}.")
+                lines.append(f"**{which} is {state}** (at {_hm(d.last_seen_at)}).")
             else:
-                lines.append(f"{d.name} ({d.device_uid}): last report {_when(d.last_seen_at)} said "
-                             f"{'closed' if d.door_closed else 'open'} - too old to say what the door is now.")
-        return _answer("\n".join(lines) + "\nThis is the door's contact sensor, not the lock.", intent,
+                lines.append(f"I don't know: the last report ({_when(d.last_seen_at)}) said {state}, and that is too old.")
+        return _answer("\n".join(lines) + "\nThis is the door itself, not the lock.", intent,
                        {"label": "Open Devices", "to": "/admin/devices"})
 
     if intent in ("robots_status", "cameras_status", "pcs_status"):
@@ -934,37 +955,25 @@ def quick_answer(db: Session, user: User, question: str) -> Optional[dict]:
             tags = []
             if cs.get("source") == "SIMULATION":
                 tags.append("SIMULATION")
-            if intent == "robots_status":
-                q = cs.get("q")
-                tags.append("joint feedback" if q and len(q) == 6 else "no joint feedback")
-            if intent == "cameras_status" and o.state in ("ONLINE", "DEGRADED"):
-                tags.append("picture" if cs.get("source_ok") else "NO picture")
-                if cs.get("fps") is not None:
-                    tags.append(f"{cs.get('fps')} analyses/s")
-            if intent == "pcs_status" and on and cs.get("os_user"):
-                tags.append(f"signed in: {cs.get('os_user')}")
+            if intent == "cameras_status" and o.state in ("ONLINE", "DEGRADED") and not cs.get("source_ok"):
+                tags.append("no picture")
             if o.state == "DEGRADED" and o.state_note:
                 tags.insert(0, o.state_note)
-            lines.append(f"{o.name} ({d.device_uid}): **{word.get(o.state, o.state.lower())}** - last report "
-                         f"{_when(d.last_seen_at) if d.last_seen_at else 'never'}" + (f" - {', '.join(tags)}" if tags else ""))
-        extra = ""
+            if not on and o.state != "NO_DATA":
+                tags.append(f"last report {_when(d.last_seen_at) if d.last_seen_at else 'never'}")
+            lines.append(f"{o.name}: **{word.get(o.state, o.state.lower())}**" + (f", {', '.join(tags)}" if tags else ""))
         if intent == "pcs_status":
             free, used, off = [], [], []
             for d in devs:
                 o = device_out(d, now=now)
                 (free if o.state == "ONLINE" and not (d.component_state or {}).get("os_user")
                  else used if o.state == "ONLINE" else off).append(o.name)
-            extra = (f"\nFree (online, nobody signed in): **{len(free)}**" + (f" - {', '.join(sorted(free))}" if free else "")
-                     + f"\nIn use: **{len(used)}**" + (f" - {', '.join(sorted(used))}" if used else "")
-                     + f"\nOffline / not reporting: **{len(off)}**")
-        if intent == "robots_status":
-            from app.services import robot_control
-            extra = (f"\nRobot control mode: **{robot_control.MODE.upper()}**"
-                     + (" - nothing is sent to a robot." if robot_control.MODE == "dry_run" else "."))
+            named = lambda rows: f": {', '.join(sorted(rows))}" if rows else ""  # noqa: E731
+            lines = [f"Free: **{len(free)}**{named(free)}", f"In use: **{len(used)}**{named(used)}",
+                     f"Offline: **{len(off)}**{named(off)}"]
         to = {"robots_status": "/robots", "cameras_status": "/security", "pcs_status": "/admin/equipment"}[intent]
         title = {"robots_status": "Robots", "cameras_status": "Security cameras", "pcs_status": "PCs"}[intent]
-        return _answer(f"**{title}** (from their own reports; partly working = it reports, but its camera / robot is missing):\n"
-                       + _bullets(lines) + extra, intent, {"label": "Open", "to": to})
+        return _answer(f"**{title} now:**\n" + _bullets(lines), intent, {"label": f"Open {title}", "to": to})
 
     if intent == "alerts_open":
         rows = db.scalars(select(Alert).where(Alert.is_resolved.is_(False))

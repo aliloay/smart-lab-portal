@@ -15,7 +15,8 @@ Requests carry the automation key from the n8n environment (`AUTOMATION_API_KEY`
 
 | Path | Purpose |
 |---|---|
-| `automation/n8n/json/*.json` | The 23 workflow exports (import into n8n: Workflows → Import from file) |
+| `automation/n8n/json/*.json` | The 23 laboratory workflows (01 to 23) and the error handler (00); import into n8n: Workflows → Import from file |
+| `automation/n8n/json/knowledge/*.json` | The 3 knowledge-base workflows (27 exports in total) |
 | `automation/n8n/gen.py`, `build_json.mjs`, `src/` | Generators that produce the JSON from one definition |
 | `automation/n8n/export_workflows.py` | Exports the live workflows back to JSON (read-only against n8n) |
 | `automation/n8n/test-automation.ps1`, `test_automation.bat` | Calls the backend endpoints the workflows use |

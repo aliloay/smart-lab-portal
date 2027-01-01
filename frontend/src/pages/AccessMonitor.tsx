@@ -43,7 +43,6 @@ export default function AccessMonitor() {
   return (
     <div>
       <PageHeader eyebrow="Security & traceability" title={isAdmin(user) ? 'Access & audit' : 'Entry log'}
-        sub="Every authentication attempt and door transition, with the reason it was allowed or refused - and every occupancy session."
         actions={<Link to="/demo" className="btn-ghost"><PlayCircle size={16} />Simulation mode</Link>} />
       {/* 2026-12-17 (owner): lab staff see the Entry log only; Lab events (the full audit) is for administrators */}
       {isAdmin(user) ? <>

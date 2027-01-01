@@ -17,8 +17,7 @@ export default function Settings() {
 
   return (
     <div className="max-w-5xl">
-      <PageHeader eyebrow="Administration" title="Settings"
-        sub="How this deployment is configured. Values come from the backend environment (.env) and are shown read-only." />
+      <PageHeader eyebrow="Administration" title="Settings" />
       {error && <ErrorBanner message={error} />}
       {!c ? <Skeleton className="h-80" /> : (
         <div className="space-y-6">
@@ -63,7 +62,7 @@ export default function Settings() {
               </dl></div>
             </section>
             <section className="md:col-span-2">
-              <SectionTitle icon={<Timer size={15} />} sub="An unresolved issue past these limits counts as overdue.">
+              <SectionTitle icon={<Timer size={15} />} sub="Overdue after">
                 Maintenance service levels
               </SectionTitle>
               <div className="card p-4 grid grid-cols-2 md:grid-cols-4 gap-3">

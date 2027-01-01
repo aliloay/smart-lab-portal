@@ -53,7 +53,6 @@ export default function MyBookings() {
   return (
     <div>
       <PageHeader eyebrow="Reservations" title="My bookings"
-        sub="Your laboratory reservations, their access credentials, and when you actually entered."
         actions={<Link to="/book" className="btn-primary"><CalendarPlus size={16} />New booking</Link>} />
 
       {error && <div className="mb-4"><ErrorBanner message={error} onDismiss={() => setError('')} /></div>}

@@ -87,7 +87,6 @@ export default function Operations() {
   return (
     <div>
       <PageHeader eyebrow="Command view" title="Operations Center"
-        sub="Utilisation, access, sessions, devices, maintenance and automation - counted from recorded rows only."
         actions={<div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
           <select aria-label="Laboratory" value={labId ?? ''}
             onChange={e => setLabId(e.target.value ? Number(e.target.value) : undefined)}
@@ -146,8 +145,7 @@ export default function Operations() {
 
           {/* ------------------------------------------------ utilisation */}
           <section>
-            <SectionTitle icon={<CalendarRange size={15} />}
-              sub="When the laboratories are booked, and when people actually walk in.">Utilisation</SectionTitle>
+            <SectionTitle icon={<CalendarRange size={15} />}>Utilisation</SectionTitle>
             <div className="grid xl:grid-cols-3 gap-4">
               <ChartCard title="Booked hours by laboratory"
                 sub={`Share of a ${d.open_hours_per_day} h/day opening window`} empty={!d.utilisation.length}>
@@ -181,8 +179,7 @@ export default function Operations() {
 
           {/* ------------------------------------------------ access */}
           <section>
-            <SectionTitle icon={<ShieldCheck size={15} />}
-              sub="Two-factor path: credential → identity → grant → door.">Access analytics</SectionTitle>
+            <SectionTitle icon={<ShieldCheck size={15} />}>Access analytics</SectionTitle>
             <div className="grid lg:grid-cols-2 gap-4">
               <div className="card p-5">
                 <div className="text-[14px] font-semibold text-slate-100 mb-4">Access funnel</div>
@@ -201,7 +198,7 @@ export default function Operations() {
                   </BarChart>
                 </ResponsiveContainer>
               </ChartCard>
-              <ChartCard title="Refusal reasons" sub="Final door decisions (ACCESS_DENIED)"
+              <ChartCard title="Refusal reasons"
                 empty={!d.denial_reasons.length} height={220}>
                 <ResponsiveContainer>
                   <BarChart data={d.denial_reasons.map(r => ({ label: denialShort(r.reason), count: r.count }))}
@@ -247,8 +244,7 @@ export default function Operations() {
 
           {/* ------------------------------------------------ sessions */}
           <section>
-            <SectionTitle icon={<DoorOpen size={15} />}
-              sub="Duration exists only where an exit was observed.">Sessions</SectionTitle>
+            <SectionTitle icon={<DoorOpen size={15} />}>Sessions</SectionTitle>
             <div className="grid lg:grid-cols-2 gap-4">
               <ChartCard title="Time inside" sub="Sessions with a recorded exit"
                 empty={!d.sessions.duration_buckets.length} height={220}>
@@ -284,8 +280,7 @@ export default function Operations() {
 
           {/* ------------------------------------------------ maintenance */}
           <section>
-            <SectionTitle icon={<Wrench size={15} />}
-              sub="Backlog, flow and time to resolve against the published SLA.">Maintenance</SectionTitle>
+            <SectionTitle icon={<Wrench size={15} />}>Maintenance</SectionTitle>
             <div className="grid lg:grid-cols-3 gap-4">
               <ChartCard title="Open by severity" empty={!d.maintenance.open} height={200}>
                 <ResponsiveContainer>
@@ -340,8 +335,7 @@ export default function Operations() {
 
           {/* ------------------------------------------------ devices */}
           <section>
-            <SectionTitle icon={<Cpu size={15} />}
-              sub="Observed outages: from a recorded offline transition to the next heartbeat.">Device health</SectionTitle>
+            <SectionTitle icon={<Cpu size={15} />}>Device health</SectionTitle>
             <div className="card p-5">
               {!d.devices.length ? <EmptyState compact title="No devices registered" /> : (
                 <div className="space-y-3.5">
@@ -371,7 +365,7 @@ export default function Operations() {
 
           {/* ------------------------------------------------ environment */}
           <section>
-            <SectionTitle icon={<Thermometer size={15} />} sub="Last 24 hours, against configured thresholds.">
+            <SectionTitle icon={<Thermometer size={15} />} sub="Last 24 hours">
               Environment</SectionTitle>
             <div className="card p-5"><EnvironmentPanel env={d.environment} /></div>
           </section>
@@ -382,13 +376,12 @@ export default function Operations() {
           {/* ------------------------------------------------ priorities + questions */}
           <section className="grid xl:grid-cols-2 gap-4 print:hidden">
             <div className="card p-5">
-              <SectionTitle icon={<Bot size={15} />} sub="Answers from the portal's records, through read-only tools.">
+              <SectionTitle icon={<Bot size={15} />}>
                 Ask the lab</SectionTitle>
               <AskTheLab />
             </div>
             <div className="card p-5">
-              <SectionTitle icon={<ListOrdered size={15} />}
-                sub="Official order: severity, SLA, safety, assignment, upcoming bookings.">What to fix first</SectionTitle>
+              <SectionTitle icon={<ListOrdered size={15} />}>What to fix first</SectionTitle>
               <PriorityList limit={5} />
             </div>
           </section>
@@ -412,8 +405,7 @@ function AutomationPanel({ a }: { a: Ops['automation'] }) {
     : a.outbox.FAILED ? 'degraded' : 'ok'
   return (
     <section>
-      <SectionTitle icon={<Workflow size={15} />}
-        sub="n8n orchestrates notifications and reports. It never decides access.">Automation (n8n)</SectionTitle>
+      <SectionTitle icon={<Workflow size={15} />}>Automation (n8n)</SectionTitle>
       <div className="card p-5 grid lg:grid-cols-[1fr_1.4fr] gap-6">
         <div className="space-y-3">
           <div className="flex items-center gap-2">
@@ -436,7 +428,7 @@ function AutomationPanel({ a }: { a: Ops['automation'] }) {
               <div key={k} className="rounded-lg border border-ink-600/70 bg-ink-800/40 p-2.5 text-center">
                 <div className={`font-display text-lg ${k === 'FAILED' && a.outbox[k] ? 'text-bad-soft' : 'text-white'}`}>
                   {a.outbox[k]}</div>
-                <div className="text-[10.5px] text-slate-500">{k.toLowerCase()}</div>
+                <div className="text-[11.5px] text-slate-500">{k.toLowerCase()}</div>
               </div>))}
           </div>
           <div className="text-[11.5px] text-slate-500">
@@ -526,7 +518,7 @@ function TrendsSection({ t }: { t: Trends | null }) {
             </LineChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="No-shows and late arrivals" sub="Share of finished bookings (%) - gaps = nothing finished that week"
+        <ChartCard title="No-shows and late arrivals" sub="Share of finished bookings (%)"
           empty={!t.series.some(w => w.finished)}>
           <ResponsiveContainer>
             <LineChart data={data}>
@@ -550,7 +542,7 @@ function LabTable({ t }: { t: Trends | null }) {
   if (!t || !t.by_lab.length) return null
   return (
     <section>
-      <SectionTitle icon={<ListOrdered size={15} />} sub="No-shows and late arrivals per laboratory.">Attendance by laboratory</SectionTitle>
+      <SectionTitle icon={<ListOrdered size={15} />}>Attendance by laboratory</SectionTitle>
         <div className="card p-4 overflow-x-auto">
           <table className="w-full text-[12.5px]">
             <thead><tr className="text-slate-500 text-left">

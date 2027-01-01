@@ -2,7 +2,7 @@
 type: "source-mirror"
 source_kind: "documentation"
 source_path: "tools/bringup/README.md"
-source_hash: "ebc4b5d911d51cce52bac70c5440cb0d4f0e2cece42794739d1fc80da91e3a17"
+source_hash: "1f39b5205b1faf62cf0b9080bb01b882c9b9a7635503b3aa861556449e8aa17f"
 generated: true
 updated: "2026-11-04T00:02:39+02:00"
 ---
@@ -14,7 +14,7 @@ Systems: none
 - [[docs_BRINGUP_LOG.md]] - mentioned by docs
 - [[firmware_SmartLab_Consumable_Bin_SmartLab_Consumable_Bin.ino]] - mentioned by docs
 
-# Bring-up tools (physical validation, thesis Chapter 4)
+# Bring-up tools (physical validation, thesis Chapter 5)
 
 Results go in [[docs_BRINGUP_LOG.md|docs/BRINGUP_LOG.md]] - only measured values.
 

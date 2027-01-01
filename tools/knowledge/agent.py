@@ -27,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -407,6 +408,15 @@ def _faq_neg(s: str) -> bool:
     return bool(_NEG.search(s.lower().replace("’", "'")))
 
 
+# "Is the FANUC robot running?" is near "What is the FANUC controller model?" for the embedding model: a word about the
+# state now has to stand on both sides (30 Dec 2026)
+_STATE = re.compile(r"\b(running|online|offline|working|connected|disconnected|available|busy|free|broken|(?:switched|turned|powered) (?:on|off))\b")
+
+
+def _faq_state(s: str) -> bool:
+    return bool(_STATE.search(s.lower()))
+
+
 _FAQ_DIRECT: dict = {"key": None, "hits": []}
 
 
@@ -493,6 +503,53 @@ def _faq_entries(repo: str) -> list:
     return out
 
 
+FAQ_STEP = 32                   # wordings per call: the whole list (2,000 since Dec 2026) in one call never finished in time
+
+
+def faq_vectors(cfg, texts: list, wait: bool = True) -> dict:
+    """{wording: vector} for all wordings of the checked answers. Every wording is compared once and kept in a file next to
+    the index, so a changed answer costs one step. wait=False: when more than one step is missing they are made in the
+    background and {} is returned for now - no question waits for it."""
+    import numpy as np
+    path = os.path.join(cfg["data"], "faq_vectors.npz") if cfg.get("data") else None
+    done: dict = {}
+    if path and os.path.isfile(path):
+        try:
+            with np.load(path, allow_pickle=False) as z:
+                done = dict(zip(z["texts"].tolist(), z["mat"]))
+        except (OSError, ValueError, KeyError):
+            done = {}
+    texts = list(dict.fromkeys(texts))
+    missing = [t for t in texts if t not in done]
+
+    def make() -> dict:
+        try:
+            for i in range(0, len(missing), FAQ_STEP):
+                part = missing[i:i + FAQ_STEP]
+                done.update(zip(part, kb.embed(cfg, part, "search_query: ", timeout=60)))
+            if missing and path:
+                tmp = path + ".tmp.npz"
+                np.savez(tmp, texts=np.array(texts), mat=np.stack([done[t] for t in texts]))
+                os.replace(tmp, path)
+        finally:
+            _FAQ_SEM.pop("making", None)
+        return {t: done[t] for t in texts}
+
+    if wait or len(missing) <= FAQ_STEP:
+        return make()
+    if not _FAQ_SEM.get("making"):
+        _FAQ_SEM["making"] = True
+        threading.Thread(target=lambda: _quiet(make), name="faq-vectors", daemon=True).start()
+    return {}
+
+
+def _quiet(job) -> None:
+    try:
+        job()
+    except Exception as exc:  # noqa: BLE001 - optional help; the next question tries again
+        print(f"[knowledge] wordings not compared: {type(exc).__name__}", file=sys.stderr)
+
+
 def faq_semantic(cfg, q: str) -> Optional[dict]:
     """Meaning-based FAQ match, used only when the word matcher found nothing. Same safety rules: the question word and
     negation must agree with the matched variant; the best entry must clear FAQ_SEM_MIN and beat the next entry by
@@ -506,28 +563,19 @@ def faq_semantic(cfg, q: str) -> Optional[dict]:
             entries = _faq_entries(repo)
             texts = [v for e in entries for v in e[2]]
             owner = [i for i, e in enumerate(entries) for _ in e[2]]
-            # disk cache next to the index: a service restart reuses it (231 variants = ~6 s to embed)
-            cache = os.path.join(cfg["data"], "faq_semantic.npz") if cfg.get("data") else None
-            sig = json.dumps([[os.path.basename(f), m] for f, m in key] + [texts])
-            mat = None
-            if cache and os.path.isfile(cache):
-                with np.load(cache, allow_pickle=False) as z:
-                    if str(z["sig"]) == sig:
-                        mat = z["mat"]
-            if mat is None:
-                mat = kb.embed(cfg, texts, "search_query: ", timeout=60)
-                if cache:
-                    np.savez(cache, mat=mat, sig=np.array(sig))
-            _FAQ_SEM.update(key=key, entries=entries, texts=texts, owner=owner, mat=mat)
+            vecs = faq_vectors(cfg, texts, wait=False)
+            if not vecs:
+                return None                                                   # being prepared
+            _FAQ_SEM.update(key=key, entries=entries, texts=texts, owner=owner, mat=np.stack([vecs[t] for t in texts]))
         sims = _FAQ_SEM["mat"] @ kb.embed(cfg, [q], "search_query: ", timeout=float(cfg.get("query_embed_timeout_s", 4.0)))[0]
     except Exception:
         return None
-    q_qw, q_neg = _faq_qword(q), _faq_neg(q)
+    q_qw, q_neg, q_state = _faq_qword(q), _faq_neg(q), _faq_state(q)
     best: dict = {}
     for j, s in enumerate(sims):
         v = _FAQ_SEM["texts"][j]
         i = _FAQ_SEM["owner"][j]
-        if not _qw_ok(q_qw, v, _FAQ_SEM["entries"][i][1]) or q_neg != _faq_neg(v):
+        if not _qw_ok(q_qw, v, _FAQ_SEM["entries"][i][1]) or q_neg != _faq_neg(v) or q_state and not _faq_state(v):
             continue
         best[i] = max(best.get(i, -1.0), float(s))
     top = sorted(best.items(), key=lambda x: -x[1])[:2]
@@ -794,8 +842,14 @@ def main(argv=None):
     ap.add_argument("--model")
     ap.add_argument("--bench", action="store_true")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--prepare", action="store_true", help="compare the wordings of the checked answers now (after a new index)")
     a = ap.parse_args(argv)
     cfg = kb.load_config()
+    if a.prepare:
+        t0 = time.perf_counter()
+        n = len(faq_vectors(cfg, [v for e in _faq_entries(cfg["repo"]) for v in e[2]]))
+        print(f"{n} wordings of the checked answers ready ({time.perf_counter() - t0:.0f} s)")
+        return
     # Agent default: qwen2.5:1.5b (already installed). Measured 2026-10-14 on the 11-question set:
     # 9/10 correct, first word ~6.8 s; qwen2.5:3b refused 3 answerable questions, first word ~12.3 s.
     # Override with --model or "agent_model" in tools/knowledge/config.json.

@@ -95,3 +95,6 @@ from the door / face evidence; Unknown is preferred over a wrong name; a hand al
   two-camera video exists; only 6 paired stills).
 * Camera-2 detection rests on 1 scored still (its other stills have the live overlay drawn in).
 * The ground truth is one reviewer's judgement; tangled frames are excluded.
+  *Added 28 December 2026:* the reviewer of the 150 crops in the detection set was the author, Ali Loay, who checked
+  them by hand (statement of the author). The crops and the box files were in a temporary folder that has since been
+  emptied, so the scores cannot be recomputed from them; the recordings still exist and stay private.

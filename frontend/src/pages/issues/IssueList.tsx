@@ -52,7 +52,6 @@ function MyReports() {
   return (
     <div>
       <PageHeader eyebrow="Maintenance" title="My reports"
-        sub="Problems you reported, and exactly where each one is in the maintenance process."
         actions={<Link to="/issues/new" className="btn-primary"><Plus size={16} />Report an issue</Link>} />
       {error && <div className="mb-4"><ErrorBanner message={error} /></div>}
       <Tabs id="my-reports" value={current} onChange={setTab}
@@ -137,7 +136,6 @@ function MaintenanceQueuePage({ admin }: { admin: boolean }) {
   return (
     <div>
       <PageHeader eyebrow="Maintenance & operations" title="Maintenance"
-        sub="Every reported problem across the laboratories - triage, assign, fix and record."
         actions={<Link to="/issues/new" className="btn-primary"><Plus size={16} />New report</Link>} />
       {error && <div className="mb-4"><ErrorBanner message={error} onDismiss={() => setError('')} /></div>}
 
@@ -160,8 +158,7 @@ function MaintenanceQueuePage({ admin }: { admin: boolean }) {
       </div>
 
       <section className="card p-5 mb-6">
-        <SectionTitle icon={<ListOrdered size={15} />}
-          sub="Ranked by severity, SLA, safety, assignment and upcoming bookings. AI summary optional.">
+        <SectionTitle icon={<ListOrdered size={15} />}>
           What to fix first</SectionTitle>
         <PriorityList limit={5} />
       </section>

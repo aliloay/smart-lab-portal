@@ -52,7 +52,7 @@ threads stable (62 -> 59), `open_failures` counted; camera 1 unaffected (7 fps, 
 
 ## Update 2026-10-15 - camera 2 connected, identity lock, cross-camera names
 **Camera 2 (MC200, firmware 1.0.2) - SOFTWARE VERIFIED at home:** Smart_Lab Wi-Fi, static 192.168.1.156 /
-255.255.255.0 / gw+DNS 192.168.1.1 (address checked free first), MAC 08-8A-F1-40-55-A9. Local RTSP works
+255.255.255.0 / gw+DNS 192.168.1.1 (address checked free first), MAC (hardware address removed). Local RTSP works
 with the Camera Account (user name is case-sensitive: `Labcamera_2`): stream2 1280x720 and stream1
 1920x1080, ~19.5 fps each. `camera2.env` (git-ignored) holds the address. Service SECCAM_LAB02 on port
 5101 registered in the portal (DB dump taken first). Measured alone, live: analysis 6.6 passes/s, pass p50

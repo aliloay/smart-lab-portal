@@ -84,8 +84,7 @@ export default function SmartBin({ labId }: { labId: number }) {
 
   return (
     <section>
-      <SectionTitle icon={<Boxes size={15} />}
-        sub="NFC-tagged equipment: take it here, scan it at the bin.">Smart bin</SectionTitle>
+      <SectionTitle icon={<Boxes size={15} />}>Smart bin</SectionTitle>
     <div className="card p-4 space-y-3">
       <div className="flex items-center gap-2 text-[12.5px]">
         {data.bin_online ? <span className="inline-flex items-center gap-1 text-ok-soft"><Wifi size={13} /> Bin online</span>

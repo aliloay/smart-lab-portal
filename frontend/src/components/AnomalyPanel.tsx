@@ -24,7 +24,7 @@ export default function AnomalyPanel() {
   }
   return (
     <section className="mb-8">
-      <SectionTitle icon={<TrendingUp size={15} />} sub="Thresholds, sensor-fault checks and each node's own 7-day baseline - on measurements that exist.">
+      <SectionTitle icon={<TrendingUp size={15} />}>
         Anomalies and maintenance signals</SectionTitle>
       {error && <p className="text-[12px] text-bad-soft">{error}</p>}
       {s && <div className="space-y-3">

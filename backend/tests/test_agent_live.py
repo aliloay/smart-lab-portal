@@ -2,6 +2,9 @@
 Live one-line answers (2026-11-21, services/agent_live.py). Measured that day with both local models: "how many labs"
 came back "1" (11 existed) and "is the consumables bin online" came back "offline" / "no data" while it was online.
 These questions now get exact answers from the records, without the model.
+
+2026-12-29: answered by services/assistant in everyday words. Device ids, addresses and firmware numbers appear only
+when somebody asks for them, and "the bin" means both bins instead of a question back.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -9,12 +12,10 @@ from app.models import Device, DeviceType, Lab
 from app.services import agent_live
 from tests.conftest import auth_headers
 
-NOW = datetime.now(timezone.utc)
-
 
 def _dev(db, lab, uid, name, typ, seen_s=5, online=True, ip=None, fw=None, cs=None):
     d = Device(device_uid=uid, name=name, device_type=typ, lab_id=lab.id, is_online=online,
-               last_seen_at=NOW - timedelta(seconds=seen_s) if seen_s is not None else None,
+               last_seen_at=datetime.now(timezone.utc) - timedelta(seconds=seen_s) if seen_s is not None else None,
                ip_address=ip, firmware_version=fw, component_state=cs)
     db.add(d)
     return d
@@ -44,69 +45,73 @@ def test_lab_count_lists_every_active_lab(client, db, staff):
     db.add(Lab(code="LAB_OLD", name="Closed lab", is_active=False))
     db.commit()
     out = _ask(client, staff, "How many labs are there?")
-    assert out["instant"] and out["tools_used"] == ["instant:lab_count"]
-    assert "**3 labs**" in out["answer"] and "1 more inactive" in out["answer"] and "(Room 1)" in out["answer"]
+    assert out["instant"] and out["answer"] == "There are 3 active labs; 4 are registered."
+    assert out["details"] == ["Lab 0 (Room 1)", "Lab 1", "Lab 2", "Not active: Closed lab."]
 
 
 def test_named_device_by_role_words(client, db, staff, lab):
     _fleet(db, lab)
     a = _ask(client, staff, "Is the consumables bin online?")
-    assert a["tools_used"] == ["instant:device_status"]
-    assert a["answer"].startswith("BIN_NODE_1: **online**") and "bin-0.6" in a["answer"]
+    assert a["tools_used"] == ["instant:device_current_status"]
+    assert a["answer"].startswith("The consumables bin is online. It last reported") and "BIN_NODE" not in a["answer"]
     a = _ask(client, staff, "is the master door controller online")["answer"]
-    assert "MASTER_LAB01" in a and "**online**" in a and "192.168.1.151" in a
-    assert "**offline**" in _ask(client, staff, "Is the reusable bin working?")["answer"]
+    assert a.startswith("The door controller is online.") and "192.168" not in a
+    assert "The reusable bin is offline." in _ask(client, staff, "Is the reusable bin working?")["answer"]
 
 
 def test_which_esp32_handles_a_role(client, db, staff, lab):
     _fleet(db, lab)
     a = _ask(client, staff, "Which ESP32 handles environment monitoring?")["answer"]
-    assert a.startswith("That is **ENV_LAB01**") and "environment monitoring" in a
+    assert a.startswith("The environment node.") and "temperature" in a
 
 
 def test_last_seen_and_firmware_questions(client, db, staff, lab):
     _fleet(db, lab)
-    assert "PC-02 (PC_X4): **offline**" in _ask(client, staff, "When was PC-02 last seen?")["answer"]
-    assert "firmware portal-1.2" in _ask(client, staff, "What firmware is the master running?")["answer"]
+    a = _ask(client, staff, "When was PC-02 last seen?")["answer"]
+    assert a.startswith("PC-02 last sent data on") and "2 days ago" in a and a.endswith("Since then it is offline.")
+    assert "portal-1.2" in _ask(client, staff, "What firmware is the master running?")["answer"]
 
 
 def test_real_robot_beats_its_simulation(client, db, staff, lab):
     _fleet(db, lab)
     a = _ask(client, staff, "Is the UR5e online?")["answer"]
-    assert "UR5E_01" in a and "UR5E_SIM" not in a
+    assert a.startswith("The UR5e is offline.") and "simul" not in a
 
 
-def test_ambiguous_bin_asks_which(client, db, staff, lab):
+def test_the_bin_means_both_bins(client, db, staff, lab):
     _fleet(db, lab)
     a = _ask(client, staff, "Is the bin online?")["answer"]
-    assert a.startswith("Which one do you mean?") and "BIN_NODE_1" in a and "REUSE_BIN_1" in a
+    assert "The consumables bin is online." in a and "The reusable bin is offline." in a
 
 
 def test_esp32_boards_together(client, db, staff, lab):
     _fleet(db, lab)
     a = _ask(client, staff, "How many ESP32 boards are online?")
-    assert a["tools_used"] == ["instant:esp32_status"]
-    assert "**ESP32 boards: 4 of 5 online**" in a["answer"]
+    assert a["tools_used"] == ["instant:device_current_status"]
+    assert a["answer"].startswith("There are 5 ESP32 boards") and "4 of them are online" in a["answer"]
+    assert any("reusable bin is offline" in x for x in a["details"])
 
 
 def test_ai_model_answer_names_the_configured_model(client, db, staff, monkeypatch):
     from app.services import ai
-    monkeypatch.setattr(ai, "model_name", lambda student=False: "qwen2.5:1.5b")
-    monkeypatch.setattr(agent_live, "_kb_model", lambda: "qwen3:1.7b")
+    monkeypatch.setattr(ai, "provider", lambda: "ollama")
+    monkeypatch.setattr(ai, "writer_model", lambda: "qwen3:1.7b")
     a = _ask(client, staff, "What model is the AI assistant using?")
-    assert a["tools_used"] == ["instant:ai_model"]
-    assert "**qwen2.5:1.5b**" in a["answer"] and "**qwen3:1.7b**" in a["answer"]
+    assert a["tools_used"] == ["instant:AI_assistant_and_automation"] and a["route"] == "LIVE_ONLY"
+    assert "Qwen3 1.7B" in a["answer"] and "runs on the laptop itself" in a["answer"]
 
 
 def test_health_score_answer(client, db, staff, lab):
     a = _ask(client, staff, "What is the Lab Health Score?")
-    assert a["tools_used"] == ["instant:health_score"] and "LAB_TEST" in a["answer"] and "/100" in a["answer"]
+    assert a["answer"] == "The Test Lab scores 100 of 100 (good)." and "does not certify" in a["limitations"][0]
 
 
 def test_existing_intents_keep_priority(client, db, staff, lab):
     _fleet(db, lab)
-    assert _ask(client, staff, "Is the door open?")["tools_used"] == ["instant:door_status"]
-    assert _ask(client, staff, "Which devices are offline right now?")["tools_used"] == ["instant:offline"]
+    a = _ask(client, staff, "Is the door open?")                                  # the door, not the state of its controller
+    assert a["route"] == "CANNOT_CONFIRM" and "has not reported whether it is open" in a["answer"]
+    a = _ask(client, staff, "Which devices are offline right now?")
+    assert "3 devices are offline" in a["answer"] and "UR5e" in a["answer"] and "PC-02" in " ".join([a["answer"], *a["details"]])
 
 
 def test_students_get_no_device_details(client, db, alice, lab):

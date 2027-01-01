@@ -83,6 +83,15 @@ def post_measurements(req: MeasurementReport, db: Session = Depends(get_db),
         asked = _PENDING_TARE.pop(b.code, None)
         if asked is not None and (now - asked).total_seconds() <= ZERO_FRESH_S:
             item["tare"] = True              # bin-0.4: the node zeroes itself (and checks it is empty)
+        lines = inv.display(b, r.mass_g)
+        if not item.get("tare") and _node_can_tare(db, b) and (g := inv.bare_platform(db, b, now)) is not None:
+            item["tare"] = True              # the empty platform is not at zero: the node corrects itself
+            inv.ZEROED_AT[b.id] = now
+            lines = ("SCALE IS EMPTY", "Zeroing...")
+            db.add(AuditLog(actor_user_id=None, action="INVENTORY_BIN_ZEROED", entity_type="inventory_bin", entity_id=str(b.id),
+                            detail={"reading_g": g, "offset_total_g": _portal_offset(db, b), "by": "node, by itself"}))
+        if lines:
+            item["lcd1"], item["lcd2"] = lines[0][:16], lines[1][:16]
         out.append(item)
     db.commit()
     # Open Consumables pages refetch at once instead of waiting for their poll.
@@ -208,12 +217,18 @@ def record_count(bin_id: int, req: CountRequest, db: Session = Depends(get_db),
     est = inv.qty_estimate(b, b.last_mass_g)
     note = req.note
     if req.recalibrate:
-        if not inv.calibrated(b) or b.last_mass_g is None:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Needs a calibrated bin with a current reading")
-        if inv.lifted(b, b.last_mass_g) or b.last_mass_g - req.actual_count * b.unit_mass_g <= 0:
+        if not inv.calibrated(b):
+            raise HTTPException(status.HTTP_409_CONFLICT, "Calibrate the bin first (empty mass and mass per item)")
+        # 2026-12-30 (bench): what is on the scale NOW, even when it is lighter than the stored empty container. That
+        # stored weight may be the wrong one (set with another container on the scale), and refusing left no way back.
+        mass = inv.settled_mass(db, b)
+        if mass is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "No settled reading yet - put the container on the scale and wait a few seconds")
+        if mass - req.actual_count * b.unit_mass_g < inv.MIN_CONTAINER_G:
             raise HTTPException(status.HTTP_409_CONFLICT, "Put the container (with its contents) on the scale first")
         old = b.tare_g
-        b.tare_g = round(b.last_mass_g - req.actual_count * b.unit_mass_g, 4)
+        b.tare_g = round(mass - req.actual_count * b.unit_mass_g, 4)
+        b.last_mass_g, b.last_measured_at = mass, datetime.now(timezone.utc)
         note = (note + " " if note else "") + f"set as stock: m0 {old:.3f} -> {b.tare_g:.3f} g"
         db.add(AuditLog(actor_user_id=staff.id, action="INVENTORY_BIN_RECOUNTED", entity_type="inventory_bin",
                         entity_id=str(b.id), detail={"count": req.actual_count, "estimate": est,
@@ -257,6 +272,15 @@ def _node_can_tare(db: Session, b: InventoryBin) -> bool:
     return (major, minor) >= (0, 4)
 
 
+def _portal_offset(db: Session, b: InventoryBin) -> float:
+    """What the portal itself has added to the zero (nodes before bin-0.4), kept in the newest audit row."""
+    prev = db.scalar(select(AuditLog).where(AuditLog.action == "INVENTORY_BIN_ZEROED",
+                                            AuditLog.entity_type == "inventory_bin",
+                                            AuditLog.entity_id == str(b.id))
+                     .order_by(AuditLog.id.desc()).limit(1))
+    return float((prev.detail or {}).get("offset_total_g", 0.0)) if prev is not None else 0.0
+
+
 @router.post("/bins/{bin_id}/zero")
 def zero_bin(bin_id: int, db: Session = Depends(get_db), staff: User = Depends(require_staff)):
     b = db.get(InventoryBin, bin_id)
@@ -279,11 +303,7 @@ def zero_bin(bin_id: int, db: Session = Depends(get_db), staff: User = Depends(r
     if not inv.lifted(b, reading):
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"Take the container off the platform first (the scale reads {reading:.2f} g)")
-    prev = db.scalar(select(AuditLog).where(AuditLog.action == "INVENTORY_BIN_ZEROED",
-                                            AuditLog.entity_type == "inventory_bin",
-                                            AuditLog.entity_id == str(b.id))
-                     .order_by(AuditLog.id.desc()).limit(1))
-    prev_total = float((prev.detail or {}).get("offset_total_g", 0.0)) if prev is not None else 0.0
+    prev_total = _portal_offset(db, b)
     total = round(reading - inv._zero_g(db, b), 3)
     if abs(total) > ZERO_MAX_OFFSET_G:
         raise HTTPException(status.HTTP_409_CONFLICT,
@@ -294,7 +314,7 @@ def zero_bin(bin_id: int, db: Session = Depends(get_db), staff: User = Depends(r
         # The node zeroes itself: drop any earlier portal offset, the node's next readings start at 0 g.
         b.tare_g = round(old_tare - prev_total, 4)
         b.last_mass_g = None
-        _PENDING_TARE[b.code] = now
+        _PENDING_TARE[b.code] = inv.ZEROED_AT[b.id] = now
         db.add(AuditLog(actor_user_id=staff.id, action="INVENTORY_BIN_ZEROED", entity_type="inventory_bin",
                         entity_id=str(b.id), detail={"reading_g": reading, "offset_total_g": 0.0, "by": "node",
                                                      "tare_g_before": old_tare, "tare_g_after": b.tare_g}))
@@ -410,6 +430,7 @@ def select_item(bin_id: int, item_id: int, req: ItemSelect, db: Session = Depend
         raise HTTPException(status.HTTP_409_CONFLICT, "A calibration is running on this bin - finish or cancel it first")
     item = _item_or_404(db, b, item_id)
     before = b.item_name
+    own_container = item.tare_g is not None and item.tare_g > 0
     inv.select_item(db, b, item)
     anchored = None
     if req.count is not None and inv.calibrated(b):
@@ -420,9 +441,17 @@ def select_item(bin_id: int, item_id: int, req: ItemSelect, db: Session = Depend
         now = datetime.now(timezone.utc)
         if row is None or (now - row[1]).total_seconds() > ZERO_FRESH_S:
             raise HTTPException(status.HTTP_409_CONFLICT, "No reading in the last 3 minutes - is the bin node on?")
-        b.tare_g = round(row[0] - req.count * b.unit_mass_g, 4)
-        item.tare_g = b.tare_g
-        anchored = {"reading_g": row[0], "count": req.count}
+        tare = round(row[0] - req.count * b.unit_mass_g, 4)
+        # An item without a container mass of its own got the previous item's: a lighter container is then no sign that
+        # nothing stands on the scale (30 Dec 2026), only a bare platform is.
+        off = inv.lifted(b, row[0]) if own_container else row[0] <= inv.ZERO_MAX_G
+        if tare > 0 and not off:
+            b.tare_g = item.tare_g = tare
+            anchored = {"reading_g": row[0], "count": req.count}
+        else:
+            # Bench 2026-12-29: the container was off the scale, the bare platform (0.02 g) was taken for 60 screws and no
+            # change was booked any more. The known container mass is kept; the count starts when the container is back.
+            anchored = {"skipped": "container off the scale", "reading_g": row[0], "count": req.count}
     db.add(AuditLog(actor_user_id=staff.id, action="INVENTORY_BIN_ITEM_SELECTED", entity_type="inventory_bin",
                     entity_id=str(b.id), detail={"from": before, "to": item.item_name, "item_id": item.id,
                                                  "anchored": anchored}))

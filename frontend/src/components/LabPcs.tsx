@@ -51,7 +51,7 @@ export default function LabPcs() {
       <div className="flex items-center gap-2 mb-3">
         <Monitor size={16} className="text-accent-300" />
         <span className="font-semibold text-white">Lab PCs</span>
-        <span className="text-[12px] text-slate-400">on / off over the lab LAN · details from the PC agent · use seen by the security camera</span>
+        
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2">
         {(cams === null || pcs === null) && Array.from({ length: 12 }, (_, i) =>
@@ -74,7 +74,7 @@ export default function LabPcs() {
             <div key={n} className="rounded-lg border border-ink-600/70 bg-ink-900/40 p-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[13px] text-white font-medium">{n}</span>
-                <span className={`text-[10.5px] uppercase ${stCls}`} title={d?.lan?.ip ? `LAN ${d.lan.ip} (${d.lan.via})` : undefined}>
+                <span className={`text-[11.5px] uppercase ${stCls}`} title={d?.lan?.ip ? `LAN ${d.lan.ip} (${d.lan.via})` : undefined}>
                   {st ? st.word : 'not checked'}</span>
               </div>
               <span className={`mt-1.5 inline-block rounded-md border px-1.5 py-0.5 text-[11px] ${cls}`}>{w}</span>

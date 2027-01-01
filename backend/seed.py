@@ -222,7 +222,7 @@ get_or_create(Device, {
 # --- equipment ---------------------------------------------------------------
 ASSETS = [
     ("RB-001", "UR5e Collaborative Arm",        "Manipulator",  "LAB_01"),
-    ("RB-002", "FANUC LR Mate 200iD",           "Manipulator",  "LAB_01"),
+    ("RB-002", "FANUC ER-4iA",                  "Manipulator",  "LAB_01"),
     ("RB-003", "Belt Conveyor Module",          "Automation",   "LAB_01"),
     ("PLC-001", "Siemens S7-1200 Trainer",      "PLC",          "LAB_02"),
     ("PLC-002", "HMI Panel KTP700",             "PLC",          "LAB_02"),

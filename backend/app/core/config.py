@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # Closed by default (2026-11-11 closure audit, SEC-03): open it (PC_ENROLL_OPEN=true in .env) only while
     # installing lab PCs, then close it again and put the stick away.
     PC_ENROLL_OPEN: bool = False
+    # Start passwords that older public versions of the repository printed, as JSON {"account": "password"}. With them
+    # the briefing warns while an account still uses one. Local .env only: the values never belong in the repository.
+    PUBLISHED_DEFAULT_PASSWORDS: str = ""
     # The backup service's status file (docker-compose mounts ./backups read-only);
     # empty = not watched (tests, a bare install).
     BACKUP_STATUS_PATH: str = ""
@@ -205,6 +208,12 @@ class Settings(BaseSettings):
     # chat waits for the other's model to be swapped in. Empty = share the
     # staff model (use on GPUs with less than 4 GB).
     OLLAMA_STUDENT_MODEL: str = "qwen2.5:1.5b"
+    # May write the few answers that neither the records nor the checked answers have (services/assistant/evidence.py).
+    # Off since 30 Dec 2026: of 14 answers to everyday questions the best installed model (qwen3.5:2b) wrote only 4 useful
+    # ones. Off, or not downloaded = "I couldn't find a reliable answer". Empty = the staff model above.
+    AI_WRITER_MODEL: str = "off"
+    # Recognises the same question in other words (services/assistant/meaning.py). Always on the processor; empty = off.
+    AI_EMBED_MODEL: str = "nomic-embed-text"
     # The student context is small, so a smaller window keeps GPU memory free
     # for the staff model. Each model always gets the same size (a change
     # would make Ollama reload it).

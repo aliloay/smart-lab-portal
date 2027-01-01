@@ -18,7 +18,7 @@ export default function ReportsHub() {
   const tab = tabs.some(x => x.key === t) ? t! : 'graphs'
   return (
     <div className="space-y-4">
-      {tab === 'graphs' && <PageHeader eyebrow="Analytics" title="Reports" sub="Every graph of the lab in one place - pick a range, export to Excel or PDF." />}
+      {tab === 'graphs' && <PageHeader eyebrow="Analytics" title="Reports" />}
       <Tabs id="reports-view" value={tab} onChange={v => setParams(v === 'graphs' ? {} : { tab: v }, { replace: true })} tabs={tabs} />
       <Suspense fallback={<Skeleton className="h-80" />}>
         {tab === 'graphs' ? <SystemAnalytics embedded /> : tab === 'usage' ? <Operations /> : <Reports />}

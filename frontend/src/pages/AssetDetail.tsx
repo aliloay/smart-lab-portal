@@ -125,8 +125,7 @@ export default function AssetDetail() {
       <div className="grid xl:grid-cols-5 gap-6">
         {/* ------------------------------------------- maintenance history */}
         <section className="xl:col-span-3">
-          <SectionTitle icon={<History size={15} />}
-            sub="Every problem reported against this item and how it was resolved.">
+          <SectionTitle icon={<History size={15} />}>
             Maintenance history
           </SectionTitle>
           <div className="card overflow-hidden">

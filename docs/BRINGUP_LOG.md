@@ -1,6 +1,6 @@
 # Hardware bring-up and validation log
 
-The record behind thesis Chapter 4. Rules:
+The record behind the bench tests in Chapter 5 of the thesis. Rules:
 
 - Only values that were **measured**, with the instrument and conditions. An empty
   cell means "not measured yet" - never fill it from a datasheet or an estimate.

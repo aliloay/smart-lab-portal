@@ -68,7 +68,6 @@ export default function Users() {
   return (
     <div>
       <PageHeader eyebrow="Administration" title="Users & roles"
-        sub="Accounts, roles, and the auth subject that links a person to the door hardware."
         actions={admin && <div className="flex flex-wrap gap-2">
           <label className="flex items-center gap-2 text-[12.5px] text-slate-300 mr-2">
             <input type="checkbox" className="accent-sky-500" checked={showRemoved}
@@ -93,12 +92,7 @@ export default function Users() {
       </div>
 
       <div className="mb-4"><Notice icon={<ShieldCheck size={15} />}>
-        Every new account gets the next <b>door identity</b> automatically (<span className="mono">USER3</span>,{' '}
-        <span className="mono">USER4</span>, …). <span className="mono">USERn</span> means fingerprint slot{' '}
-        <b>n</b> and face label <span className="mono">USERn</span>. It opens nothing until lab staff enrol
-        that person: type <span className="mono">enroll n</span> in the door controller's serial monitor and
-        place the finger twice, or use <b>Edit → Fingerprint</b>, and enroll the face under <b>Edit → Face ID</b>.
-        Their booking QR then works with their own fingerprint or face.
+        A new account opens no door until its finger or face is enrolled: <b>Edit → Fingerprint</b> or <b>Edit → Face ID</b>.
       </Notice></div>
 
       <FaceReviewQueue key={queueKey} onReview={id => { const u = rows?.find(x => x.id === id); if (u) setEnrolling(u) }} />
@@ -317,8 +311,8 @@ function CreateUser({ role, onClose, onSaved }: { role: Role; onClose: () => voi
             value={username ?? suggestUsername(f.full_name)} placeholder="firstname.lastname"
             onChange={e => setUsername(e.target.value.toLowerCase())} /></Field>
         </div>
-        <Field label="Initial password" hint="At least 8 characters. Share it securely."><input className="input"
-          type="password" minLength={8} required value={f.password}
+        <Field label="Initial password" hint="At least 10 characters, with three of: a, A, 1, !"><input className="input"
+          type="password" minLength={10} required value={f.password}
           onChange={e => setF({ ...f, password: e.target.value })} /></Field>
         <div className="grid grid-cols-3 gap-3">
           <Field label="Door identity" hint={nextSubject ? `Blank = ${nextSubject} (automatic)` : undefined}>
@@ -387,9 +381,9 @@ function SetPassword({ u }: { u: User }) {
     <fieldset className="rounded-xl border border-ink-600/70 p-3 space-y-2">
       <legend className="label px-1 flex items-center gap-1"><KeyRound size={13} /> Set a new password</legend>
       <div className="flex gap-2">
-        <input className="input flex-1" type="password" autoComplete="new-password" minLength={8} value={pw}
-               placeholder="At least 8 characters" aria-label="New password" onChange={e => setPw(e.target.value)} />
-        <button type="button" className="btn-ghost btn-sm" disabled={pw.length < 8} onClick={set}>Set</button>
+        <input className="input flex-1" type="password" autoComplete="new-password" minLength={10} value={pw}
+               placeholder="10+ characters: a, A, 1, !" aria-label="New password" onChange={e => setPw(e.target.value)} />
+        <button type="button" className="btn-ghost btn-sm" disabled={pw.length < 10} onClick={set}>Set</button>
       </div>
       {msg && <p className={`text-[12px] ${msg.ok ? 'text-ok-soft' : 'text-bad-soft'}`}>{msg.text}</p>}
     </fieldset>

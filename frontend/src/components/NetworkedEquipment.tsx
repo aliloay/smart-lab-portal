@@ -158,7 +158,6 @@ export default function NetworkedEquipment() {
   return (
     <section className="mb-6">
       <SectionTitle icon={<Bot size={15} />}
-        sub="Robots read-only over the lab LAN; PCs through the lab agent."
         action={(pcs.length > 0 || (admin && items.some(e => e.kind === 'PC'))) ? (
           <div className="flex flex-wrap gap-2 justify-end">
             <button className="btn-ghost btn-sm" onClick={() => setWall(true)}><LayoutGrid size={13} /> View all screens</button>
@@ -276,7 +275,7 @@ export default function NetworkedEquipment() {
                 <span className="ml-auto text-slate-500">{relative(v.created_at)}</span>
               </li>))}
           </ul>
-          <p className="mt-2 text-[11px] text-slate-500">A report is what the agent saw running; staff decide what it means.</p>
+          
         </div>
       )}
       {staff && <div className="mt-4"><SharePanel hasMasterPc={items.some(e => e.kind === 'PC' && e.is_master_pc)}

@@ -270,7 +270,7 @@ export default function Welcome() {
           <SmartLabMark size={40} />
           <div className="min-w-0">
             <div className="font-display font-bold tracking-[.2em] text-white text-[15px] leading-none">SMART <span className="text-cyan-300">LAB</span></div>
-            <div className="hidden sm:block mt-1 text-[10px] font-semibold tracking-[.16em] text-slate-300">INTELLIGENT RESEARCH LABORATORY</div>
+            <div className="hidden sm:block mt-1 text-[11px] font-semibold tracking-[.16em] text-slate-300">INTELLIGENT RESEARCH LABORATORY</div>
           </div>
         </div>
         <div className="flex items-center gap-4">
@@ -533,7 +533,7 @@ export default function Welcome() {
             <button type="button" onClick={enter} onPointerEnter={prime} onFocus={prime} className="wl-btn-primary">Enter Dashboard <ArrowRight size={17} /></button>
             <button type="button" onClick={enter} onPointerEnter={prime} onFocus={prime} className="wl-btn">Skip for now</button>
           </R>
-          <R d={500}><div className="mt-10 font-mono text-[10.5px] tracking-[.2em] text-slate-500">END OF WELCOME</div></R>
+          <R d={500}><div className="mt-10 font-mono text-[11.5px] tracking-[.2em] text-slate-500">END OF WELCOME</div></R>
         </div>
       </Section>
     </div>, document.body)

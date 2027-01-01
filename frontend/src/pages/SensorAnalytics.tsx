@@ -64,8 +64,7 @@ export default function SensorAnalytics() {
 
   return (
     <>
-      <PageHeader eyebrow="Intelligence" title="Sensor analytics"
-        sub="Stored measurements with their age, quality and calibration state. Indicators here are not certified safety instruments." />
+      <PageHeader eyebrow="Intelligence" title="Sensor analytics" sub="Not certified safety instruments." />
       {error && <div className="mb-4"><ErrorBanner title={rows ? 'Update failed: showing the last good values' : 'Could not read the measurements'} message={error} /></div>}
       {!rows && !error && <Spinner label="Reading the measurements" />}
       {rows?.length === 0 && <EmptyState title="No measurements stored" detail="No device has stored a reading in the last 90 days." />}
@@ -120,7 +119,7 @@ export default function SensorAnalytics() {
                 <td className="px-4"><Chip tone={Q[r.quality]?.[0] ?? 'idle'}>{Q[r.quality]?.[1] ?? r.quality}</Chip></td>
                 <td className="px-4 text-slate-400">{relative(r.timestamp)}</td><td className="px-4 text-slate-400">{r.calibration_status}</td></tr>))}</tbody></table></div></div>
       </>}
-      {planned.length > 0 && <div className="mt-6"><SectionTitle sub="Described so the format is fixed. No sensor is installed, so there is no value and no chart.">Planned measurements</SectionTitle>
+      {planned.length > 0 && <div className="mt-6"><SectionTitle>Planned measurements</SectionTitle>
         <div className="flex flex-wrap gap-2">{planned.map(d => <Chip key={d.name} tone="idle">{d.label} ({d.unit}) · {d.source}</Chip>)}</div></div>}
     </>
   )

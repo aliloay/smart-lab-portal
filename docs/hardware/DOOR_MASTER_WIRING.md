@@ -17,8 +17,8 @@ the MFRC522 was retired and the lock moved to NO on 2026-10-04.
 | Fingerprint | AS608-protocol optical module (firmware: `Adafruit_Fingerprint`, up to 127 slots), UART 57600 8N1 | exact model (R307 / AS608 / ...), supply voltage (3.3 V or 5 V), touch-sense wire |
 | Door contact | MC-38 magnetic reed switch | - |
 | Lock | 12 V solenoid lock | current draw |
-| Relay | 12 V relay module, high-triggered, VCC and COM on 12 V | module part number, coil current |
-| Relay driver | **BC557** PNP, **3.3 kΩ** base resistor, **15 kΩ** base-emitter | BC557 orientation photo ("to be added") |
+| Relay | 12 V relay module, high-triggered; COM on 12 V. VCC was on 12 V and is on 5 V since 8 Nov 2026 | module part number, coil current |
+| Relay driver | Since 8 Nov 2026 an NPN transistor with a base resistor (see the last section); before it **BC557** PNP, **3.3 kΩ** base resistor, **15 kΩ** base-emitter | part number and resistor values of the NPN stage |
 | Bulk capacitor | **470 µF 25 V** electrolytic across +12 V / GND at the relay module | - |
 | Red LED + buzzer | one NPN transistor stage on GPIO21 drives both | transistor part, base resistor, LED resistor, buzzer type (active / passive) |
 | Green LED | GPIO14 | series resistor |
@@ -55,7 +55,7 @@ MFRC522 SPI pins). The record does not say whether anything is still connected t
 
 ## 3. Circuits
 
-**Lock (fail-secure, validated on the bench 2026-10-05):**
+**Lock (fail-secure, validated on the bench 2026-10-05; the relay drive was rebuilt on 8 Nov 2026, see the last section):**
 ```
 +12 V ──┬── relay VCC                          relay COM ── +12 V
         └── 470 µF 25 V (+) ── (-) GND          relay NO  ── solenoid (+);  solenoid (-) ── GND

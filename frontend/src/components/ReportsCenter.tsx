@@ -39,7 +39,7 @@ export default function ReportsCenter() {
   const [tab, setTab] = useState<Tab>('exports')
   return (
     <section className="mb-8">
-      <SectionTitle sub="Exports from every subsystem with their source table, the cross-system timeline and stock discrepancies.">
+      <SectionTitle>
         Reports Centre</SectionTitle>
       <Tabs id="reports-center" value={tab} onChange={setTab} tabs={[
         { key: 'exports', label: 'Data exports' }, { key: 'timeline', label: 'Cross-system timeline' },
@@ -168,7 +168,7 @@ function Discrepancies() {
             <td className="px-2 py-1">{b.expected_qty ?? '-'}</td>
             <td className={`px-2 py-1 ${b.status === 'DISCREPANCY' ? 'text-bad-soft font-semibold' : ''}`}>{b.difference ?? '-'}</td>
             <td className="px-2 py-1">{b.unattributed_withdrawals}</td></tr>)}</tbody></table></div>}
-      <p className="text-[11.5px] text-slate-500">To correct a bin, record a physical count in Lab Equipment → Consumables; the count is kept as an auditable transaction and becomes the new baseline.</p>
+      
     </div>
   )
 }

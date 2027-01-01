@@ -233,7 +233,7 @@ export default function Login() {
               </div>
 
               {signingUp && (<>
-                <p className="-mt-2 text-[11.5px] text-slate-500">At least 8 characters.</p>
+                <p className="-mt-2 text-[11.5px] text-slate-500">At least 10 characters, with three of: a, A, 1, !</p>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="student_id" className="label block mb-1.5">Student ID</label>
@@ -250,7 +250,7 @@ export default function Login() {
 
               <button type="submit" className="btn-primary w-full !py-3"
                       disabled={busy
-                        || (signingUp && (fullName.trim().length < 2 || password.length < 8 || !validUsername(shownUsername)))}>
+                        || (signingUp && (fullName.trim().length < 2 || password.length < 10 || !validUsername(shownUsername)))}>
                 {busy ? (signingUp ? 'Creating account…' : 'Signing in…')
                   : (signingUp ? 'Create account' : 'Sign in')}
                 {!busy && <ArrowRight size={16} />}

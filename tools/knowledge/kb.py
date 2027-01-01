@@ -535,9 +535,7 @@ def embed(cfg: dict, texts: list, prefix: str, threads: int = 0, timeout: float 
     url = cfg["ollama"].rstrip("/")
     if not re.match(r"https?://(127\.0\.0\.1|localhost)(:\d+)?$", url):
         raise RuntimeError("non-local embedding endpoint refused")
-    opts = {"num_gpu": 0}
-    if threads:
-        opts["num_thread"] = threads
+    opts = {"num_gpu": 0, "num_thread": threads or 2}      # the same as the portal: other options would load the model anew each time
     body = {"model": cfg.get("embed_model", EMBED_MODEL), "input": [prefix + t[:2000] for t in texts],
             "keep_alive": "4h", "options": opts}    # was 15m, 2h, 30m (16 GB, 2026-11-03); 4h since 2026-11-20 (32 GB)
     req = urllib.request.Request(url + "/api/embed", json.dumps(body).encode(), {"Content-Type": "application/json"})

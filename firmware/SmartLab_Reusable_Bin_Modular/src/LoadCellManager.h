@@ -30,11 +30,12 @@ class LoadCellManager {
   float kilograms() const { float g = grams(); return isnan(g) ? NAN : g / 1000.0f; }
   bool stable() const { return _stable; }
   float stableGrams() const { return _stable ? grams() : NAN; }
+  float lastSettled() const { return _lastStableG; }        // 0.13
   bool overloaded() const { float g = grams(); return !isnan(g) && g > LOAD_CELL_CAPACITY_G; }
   float spreadGrams() const;                               // window spread (calibrated only)
   WeightState state() const { return _state; }
   // The last change event (one-shot): returns true once per change.
-  bool takeChange(WeightState *kind, float *deltaG);
+  bool takeChange(WeightState *kind, float *deltaG, float *nowG = nullptr);
 
   // Calibration
   bool tare();                         // current load = zero (blocking ~1 s)
@@ -44,6 +45,9 @@ class LoadCellManager {
   void clearCalibration();
   void printStatus();
   void hxReset();                      // power-cycle the HX711 through PD_SCK
+  void allowReset(bool on) { _resetAllowed = on; }          // 0.13: never while the motor moves
+  void settleAt(float g);              // 0.13: a request ended at this weight: later changes are counted from here
+  void pauseReader(bool on);           // 0.13: direct access to the pins (hxprobe)
   bool setGain(uint8_t gain);          // 128 or 64 (channel A); clears the calibration
   uint8_t gain() const { return _gain; }
   void rawLog(uint8_t n);              // n single readings, each with its wait time (blocking)
@@ -54,6 +58,10 @@ class LoadCellManager {
 
  private:
   bool averageNow(uint8_t n, float *out);   // blocking helper for tare / cal only
+  void take(float v, uint32_t at);     // one reading from the reader task
+  void lost(const char *why);          // the scale cannot be trusted now
+  void pushChange(float delta, float now);
+  static void readerTask(void *self);
   void save();
   void load();
 
@@ -79,7 +87,16 @@ class LoadCellManager {
   uint32_t _calmSinceMs = 0;
   float _lastStableG = NAN;
   WeightState _state = WeightState::NO_STABLE_READING;
-  bool _changePending = false;
-  WeightState _changeKind = WeightState::NO_STABLE_READING;
-  float _changeDelta = 0;
+  // 0.13: changes wait here in order, so 'taken' and 'put back' in quick succession are both reported
+  struct Change { float delta, now; };
+  Change _changes[6];
+  uint8_t _nChanges = 0;
+  float _changeNow = NAN;
+  struct Reading { float v; uint32_t at; };
+  QueueHandle_t _queue = nullptr;
+  SemaphoreHandle_t _chip = nullptr;   // who may talk to the HX711
+  bool _resetAllowed = true;
+  uint8_t _bad = 0, _good = 0, _same = 0;
+  float _lastV = NAN;
+  uint32_t _tightSinceMs = 0;
 };

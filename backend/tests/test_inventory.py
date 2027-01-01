@@ -10,6 +10,7 @@ physical counts record the estimation error; device binding and scope.
 from datetime import datetime, timezone
 
 import pytest
+from sqlalchemy import select
 
 from app.models import (AccessSession, Alert, AuthMethod, Device, DeviceType,
                         InventoryBin, InventoryTransaction)
@@ -320,3 +321,206 @@ def test_live_count_follows_every_reading_and_settles(client, db, staff, lab, no
     assert settled["qty_booked"] == 26 and settled["qty_est"] == 26
     b = client.get("/api/inventory/bins", headers=auth_headers(client, staff.email)).json()[0]
     assert b["qty_live"] == 26 and b["settled"] is True
+
+
+# ------------------------------------------------- the bench of 29 Dec 2026, with the scale's own readings ---
+def _screws(db, resistors, tare=145.23):
+    resistors.item_name, resistors.unit_mass_g, resistors.tare_g = "Screws", 0.5225, tare
+    resistors.noise_g, resistors.stock_max = 0.04, 60
+    db.commit()
+
+
+def test_a_steady_change_of_many_pieces_is_booked_though_it_is_not_a_whole_number(client, db, staff, lab, node, resistors,
+                                                                                  device_headers):
+    """20:06: about ten screws out (5.4 g = 10.3 x the mean screw), back in four steps. Nothing was booked, so no pop-up:
+    with ten pieces the spread of the single screws adds up to more than CLEAN_PC."""
+    _screws(db, resistors)
+    for m in (176.55, 176.57, 171.18, 171.16, 171.18, 171.16, 171.16, 171.16, 171.14, 171.16, 173.22, 173.17, 173.14, 173.16,
+              173.19, 175.20, 175.22, 175.22, 175.70, 175.68, 176.70, 176.70, 176.70, 176.70):
+        last = _report(client, device_headers, m).json()["bins"][0]
+    tx = [(t.kind, t.delta_qty_est) for t in db.query(InventoryTransaction).order_by(InventoryTransaction.id)]
+    assert tx[0] == ("WITHDRAWAL", -10) and [k for k, _ in tx[1:]] == ["REFILL"] * (len(tx) - 1) and len(tx) >= 4
+    assert last["qty_est"] == 60
+    from app.models import Notification
+    assert db.query(Notification).filter(Notification.kind == "CONSUMABLE_WITHDRAWAL",
+                                         Notification.user_id == staff.id).count() == 1
+
+
+def test_a_half_way_value_that_is_still_moving_is_not_booked(client, db, lab, node, resistors, device_headers):
+    _screws(db, resistors)
+    for m in (176.57, 176.57, 171.18, 171.55, 170.80, 171.17):        # never four readings that agree
+        last = _report(client, device_headers, m).json()["bins"][0]
+    assert last["transaction"] is None and db.query(InventoryTransaction).count() == 0
+
+
+def test_a_steady_bump_of_half_a_piece_is_still_ignored(client, db, lab, node, resistors, device_headers):
+    _screws(db, resistors)
+    for m in (176.57, 176.57) + (176.57 - 0.55 * 0.5225,) * 8 + (176.57 - 1.45 * 0.5225,) * 8:
+        _report(client, device_headers, round(m, 2))
+    assert db.query(InventoryTransaction).count() == 0
+
+
+def test_switching_the_item_while_the_container_is_off_does_not_break_the_count(client, db, staff, lab, node, resistors,
+                                                                                device_headers):
+    """19:58: Screws was selected with count 60 while the container was OFF the scale (0.02 g). The portal took the bare
+    platform for 60 screws, the container's mass became -31.3 g and every later change was thrown away."""
+    from app.models import InventoryBinItem
+    _screws(db, resistors, tare=144.516)
+    resistors.item_name, resistors.unit_mass_g, resistors.stock_max = "10 kOhm resistors", 0.199, 30
+    screws = InventoryBinItem(bin_id=resistors.id, item_name="Screws", category="component", tare_g=-31.36,
+                              unit_mass_g=0.5225, noise_g=0.04, stock_max=60)
+    db.add(screws)
+    db.commit()
+    for m in (150.45, 150.45, 0.02, 0.02):
+        _report(client, device_headers, m)
+    h = auth_headers(client, staff.email)
+    r = client.post(f"/api/inventory/bins/{resistors.id}/items/{screws.id}/select", headers=h, json={"count": 60})
+    assert r.status_code == 200, r.text
+    db.refresh(resistors)
+    assert resistors.item_name == "Screws" and resistors.tare_g > 100            # still the real container
+    for m in (0.02, 176.59, 176.57, 176.57):                                      # container back with the screws
+        last = _report(client, device_headers, m).json()["bins"][0]
+    assert 58 <= last["qty_est"] <= 60
+    for m in (174.07, 174.07, 174.10, 174.12, 174.12):                           # five screws out
+        last = _report(client, device_headers, m).json()["bins"][0]
+    t = db.query(InventoryTransaction).filter_by(kind="WITHDRAWAL").one()
+    assert t.delta_qty_est == -5
+
+
+def test_a_new_item_in_a_lighter_container_is_counted_from_the_number_staff_give(client, db, staff, lab, node, resistors,
+                                                                                 device_headers):
+    """The new item has no container mass yet and gets the previous one (150 g). Its own container weighs 51 g: that is no
+    sign that the container is off the scale, and later changes must be booked."""
+    from app.models import InventoryBinItem
+    _screws(db, resistors, tare=150.0)
+    nuts = InventoryBinItem(bin_id=resistors.id, item_name="Nuts", category="component", tare_g=0.0, unit_mass_g=0.5225,
+                            noise_g=0.04, stock_max=60)
+    db.add(nuts)
+    db.commit()
+    for m in (61.45, 61.45):                                                      # 51 g + 20 nuts
+        _report(client, device_headers, m)
+    h = auth_headers(client, staff.email)
+    r = client.post(f"/api/inventory/bins/{resistors.id}/items/{nuts.id}/select", headers=h, json={"count": 20})
+    assert r.status_code == 200, r.text
+    db.refresh(resistors)
+    assert abs(resistors.tare_g - 51.0) < 0.1
+    for m in (61.45, 61.45, 61.45, 58.84, 58.84, 58.84, 58.84, 58.84):           # five nuts out
+        last = _report(client, device_headers, m).json()["bins"][0]
+    assert last["qty_est"] == 15
+    assert db.query(InventoryTransaction).filter_by(kind="WITHDRAWAL").one().delta_qty_est == -5
+
+
+# ---------------------------------------------- the display never calls a wrong weight "0" (owner, 30 Dec 2026) ---
+def test_container_off_or_too_light_is_said_and_not_counted_as_zero(client, db, staff, lab, node, resistors, device_headers):
+    resistors.unit_mass_g, resistors.tare_g, resistors.noise_g = 0.199, 144.516, 0.04
+    db.commit()
+    for m in (150.49, 150.48):
+        r = _report(client, device_headers, m).json()["bins"][0]
+    assert r["qty_est"] == 30 and "lcd1" not in r                                 # the normal display: weight and count
+    h = auth_headers(client, staff.email)
+    for mass, lines, odd in ((0.02, ("SCALE IS EMPTY", "0.0 g"), "CONTAINER_OFF"), (138.46, ("WEIGHT TOO LOW", "138.5 g CHECK"), "TOO_LIGHT")):
+        r = _report(client, device_headers, mass).json()["bins"][0]
+        assert (r["lcd1"], r["lcd2"]) == lines and all(len(x) <= 16 for x in lines)
+        b = client.get("/api/inventory/bins", headers=h).json()[0]
+        assert b["odd_weight"] == odd and b["qty_est"] == 30 and b["live_mass_g"] == round(mass, 1)
+    r = _report(client, device_headers, 150.49).json()["bins"][0]
+    assert "lcd1" not in r and client.get("/api/inventory/bins", headers=h).json()[0]["odd_weight"] is None
+
+
+def test_set_as_stock_repairs_a_wrong_container_weight(client, db, staff, lab, node, resistors, device_headers):
+    """Bench 30 Dec 2026: 'Set as stock 30' was pressed for the resistors with the screws' container on the scale (162.4 g).
+    The resistors' own container (138.5 g) then counted as 'off', and 'Set as stock' refused to put it right."""
+    resistors.unit_mass_g, resistors.tare_g, resistors.noise_g = 0.199, 156.44, 0.04
+    db.commit()
+    h = auth_headers(client, staff.email)
+    url, ask = f"/api/inventory/bins/{resistors.id}/count", {"actual_count": 30, "recalibrate": True}
+    for m in (0.02, 0.03, 0.02):                                                  # nothing on the platform: refused
+        _report(client, device_headers, m)
+    r = client.post(url, headers=h, json=ask)
+    assert r.status_code == 409 and "container" in r.json()["detail"]
+    for m in (120.0, 138.46):                                                     # still settling: refused
+        _report(client, device_headers, m)
+    assert client.post(url, headers=h, json=ask).status_code == 409
+    for m in (138.46, 138.47):
+        last = _report(client, device_headers, m).json()["bins"][0]
+    assert last["lcd1"] == "WEIGHT TOO LOW"
+    r = client.post(url, headers=h, json=ask)
+    assert r.status_code == 201 and r.json()["recalibrated"] is True
+    last = _report(client, device_headers, 138.46).json()["bins"][0]
+    assert last["qty_est"] == 30 and "lcd1" not in last
+    b = client.get("/api/inventory/bins", headers=h).json()[0]
+    assert (b["qty_est"], b["odd_weight"], b["settled"]) == (30, None, True)
+    for m in (138.47 - 10 * 0.199,) * 2:                                          # ten taken
+        last = _report(client, device_headers, round(m, 2)).json()["bins"][0]
+    assert last["qty_est"] == 20 and last["transaction"] == "WITHDRAWAL"
+
+
+# ------------------------------------------ the empty platform zeroes itself, one tap brings a count back (30 Dec 2026) ---
+@pytest.fixture
+def bin08(db, resistors, node):
+    from app.services import inventory as inv
+    node.firmware_version = "bin-0.8"
+    resistors.unit_mass_g, resistors.tare_g, resistors.noise_g = 0.199, 144.516, 0.04
+    db.commit()
+    inv.ZEROED_AT.clear()
+    yield resistors
+    inv.ZEROED_AT.clear()
+
+
+def test_the_empty_platform_is_zeroed_by_itself(client, db, staff, lab, node, bin08, device_headers):
+    """Bench 30 Dec 2026: a loose contact moved the zero to -22.6 g, and every count was wrong until 'Zero scale' was pressed."""
+    from app.models import AuditLog
+    for m in (150.49, 150.48):
+        _report(client, device_headers, m)
+    said = [_report(client, device_headers, m).json()["bins"][0] for m in (-22.52, -22.55, -22.57, -22.6, -22.6, -22.58)]
+    assert [bool(x.get("tare")) for x in said] == [False] * 4 + [True, False]                # once, after five settled readings
+    assert (said[4]["lcd1"], said[4]["lcd2"]) == ("SCALE IS EMPTY", "Zeroing...")
+    row = db.scalars(select(AuditLog).where(AuditLog.action == "INVENTORY_BIN_ZEROED")).all()
+    assert len(row) == 1 and row[0].actor_user_id is None and row[0].detail["reading_g"] == -22.6
+    for m in (0.0, 0.01, 150.49, 150.48):
+        last = _report(client, device_headers, m).json()["bins"][0]
+    assert last["qty_est"] == 30 and db.scalars(select(InventoryTransaction)).all() == []   # nothing was taken, nothing is booked
+
+
+@pytest.mark.parametrize("masses", [(-0.4,) * 6, (-22.0, -20.0, -18.0, -16.0, -14.0, -12.0), (138.4,) * 6, (45.0,) * 6, (-50.0,) * 6])
+def test_only_a_settled_empty_platform_is_zeroed(client, db, lab, node, bin08, device_headers, masses):
+    """Near zero, still moving, a container with a weight that is too low, something heavy, too far off."""
+    assert not any(_report(client, device_headers, m).json()["bins"][0].get("tare") for m in masses)
+
+
+def test_old_nodes_and_light_containers_are_zeroed_by_hand_only(client, db, lab, node, bin08, device_headers):
+    bin08.tare_g = 12.0
+    db.commit()
+    assert not any(_report(client, device_headers, -22.6).json()["bins"][0].get("tare") for _ in range(6))
+    bin08.tare_g, node.firmware_version = 144.516, "bin-0.3"
+    db.commit()
+    assert not any(_report(client, device_headers, -22.6).json()["bins"][0].get("tare") for _ in range(6))
+
+
+def test_a_zero_from_before_the_correction_is_not_used_any_more(client, db, lab, node, bin08, device_headers):
+    for m in (0.45, 0.45, 150.94, 150.94, 26.0, 26.0, 26.0, 26.0, 26.0):                    # 0.45 g was the platform's old zero
+        last = _report(client, device_headers, m).json()["bins"][0]
+    assert last["tare"] is True
+    for m in (150.49, 150.48):                                                              # the container is back before a new zero arrived
+        last = _report(client, device_headers, m).json()["bins"][0]
+    assert last["qty_est"] == 30
+
+
+def test_one_tap_brings_the_count_back(client, db, staff, lab, node, bin08, device_headers):
+    h = auth_headers(client, staff.email)
+    card = lambda: client.get("/api/inventory/bins", headers=h).json()[0]  # noqa: E731
+    for m in (150.49, 150.48):
+        _report(client, device_headers, m)
+    assert card()["still"] is None                                                          # nothing has changed: nothing to bring back
+    for m in (149.49, 149.49, 149.49, 149.49):                                              # the box was moved, the contact jumped: "-5"
+        _report(client, device_headers, m)
+    assert (card()["qty_est"], card()["still"]) == (25, 30)
+    r = client.post(f"/api/inventory/bins/{bin08.id}/count", headers=h, json={"actual_count": 30, "recalibrate": True})
+    assert r.status_code == 201
+    _report(client, device_headers, 149.49)
+    assert (card()["qty_est"], card()["still"]) == (30, None)
+    for m in (138.4, 138.4):                                                                # too light for its own container
+        _report(client, device_headers, m)
+    assert (card()["odd_weight"], card()["still"]) == ("TOO_LIGHT", 30)
+    _report(client, device_headers, 0.0)
+    assert card()["still"] is None                                                          # no container, no count

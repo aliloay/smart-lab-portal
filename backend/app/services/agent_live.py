@@ -120,20 +120,25 @@ def _is_sim(d: Device) -> bool:
     return d.device_uid.upper().endswith("_SIM") or (d.component_state or {}).get("source") == "SIMULATION"
 
 
-def _line(d: Device, now: datetime, when) -> str:
+_DETAIL = re.compile(r"\b(ip|address|firmware|version)\b")
+
+
+def _line(d: Device, now: datetime, when, q: str = "") -> str:
+    """One device in one line. Address and firmware only when the question asks for them (2026-12-29)."""
     from app.services.devices import device_out
     o = device_out(d, now=now)
     word = {"ONLINE": "online", "DEGRADED": "partly working", "OFFLINE": "offline", "NO_DATA": "never reported"}
-    bits = [f"**{word.get(o.state, o.state.lower())}**",
-            f"last report {when(d.last_seen_at) if d.last_seen_at else 'never'}"]
-    if d.ip_address:
-        bits.append(f"IP {d.ip_address}")
-    if d.firmware_version:
-        bits.append(f"firmware {d.firmware_version}")
+    text = f"**{o.name}: {word.get(o.state, o.state.lower())}.**"
     if o.state == "DEGRADED" and o.state_note:
-        bits.append(o.state_note)
-    label = o.name if o.name == d.device_uid else f"{o.name} ({d.device_uid})"
-    return f"{label}: " + " - ".join(bits)
+        text += f" {o.state_note[:1].upper()}{o.state_note[1:].rstrip('.')}."
+    if d.last_seen_at:
+        text += f" Last report: {when(d.last_seen_at)}."
+    if _DETAIL.search(q):
+        if d.ip_address:
+            text += f" IP {d.ip_address}."
+        if d.firmware_version:
+            text += f" Firmware {d.firmware_version}."
+    return text
 
 
 def _robot_line(d: Device, now: datetime) -> str:
@@ -262,7 +267,7 @@ def answer(db: Session, question: str, staff: bool, when, answer_fn, bullets) ->
             return answer_fn("No ESP32 board has been registered.", "esp32_status")
         from app.services.devices import device_out
         on = sum(1 for d in esp if device_out(d, now=now).state == "ONLINE")
-        lines = [_line(d, now, when) + (f" - {_role_of(d)}" if _role_of(d) else "") for d in esp]
+        lines = [_line(d, now, when, q) for d in esp]
         return answer_fn(f"**ESP32 boards: {on} of {len(esp)} online**\n" + bullets(lines), "esp32_status",
                          {"label": "Open Devices", "to": "/admin/devices"})
 
@@ -276,5 +281,5 @@ def answer(db: Session, question: str, staff: bool, when, answer_fn, bullets) ->
     if d is None:
         return None
     role = _role_of(d)
-    head = (f"That is **{d.device_uid}**" + (f" - {role}" if role else "") + ".\n") if which else ""
-    return answer_fn(head + _line(d, now, when), "device_status", {"label": "Open Devices", "to": "/admin/devices"})
+    head = (f"The **{d.name}**" + (f": {role}" if role else "") + ".\n") if which else ""
+    return answer_fn(head + _line(d, now, when, q), "device_status", {"label": "Open Devices", "to": "/admin/devices"})

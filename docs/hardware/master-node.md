@@ -39,8 +39,8 @@ Other endpoints used: `/api/access/events`, `/heartbeat`, `/telemetry`, `/comman
 
 - **Fail-secure:** the lock is wired on the relay's NO contact, so a reset, a flash or a power loss leaves the door locked (bench-validated 5 Oct 2026).
 - **Boot glitch fixed (8 Nov 2026):** the firmware now writes the locked level before configuring the pin as an output, and the relay is driven through an NPN stage from 5 V. The owner confirmed: no unlock on reset or replug, and the lock stays closed with the ESP32 unpowered.
-- **Alarms:** "door held open" and forced entry pulse the buzzer; an evacuation command from the portal is supported by the firmware (portal path not yet re-tested on the current build).
-- Physical exit always works mechanically; the system never traps anyone.
+- **Alarms:** "door held open" and forced entry pulse the buzzer; an evacuation command from the portal is supported by the firmware (this alarm was not tested again on the current build; unlock, lockdown and back to normal were obeyed on 29 Dec 2026).
+- **Way out:** unlocking needs power. The station was tested on the bench; before it goes to a real door it needs a safe way out in an emergency.
 
 ## Status
 

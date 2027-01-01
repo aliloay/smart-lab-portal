@@ -116,7 +116,6 @@ export default function StudentDashboard() {
         {/* ------------------------------------------------ recent activity */}
         <section className="lg:col-span-3">
           <SectionTitle icon={<History size={15} />}
-            sub="Your own entries, refusals and bookings - live."
             action={<Link to="/bookings" className="text-xs link">All bookings</Link>}>
             Recent activity
           </SectionTitle>
@@ -201,7 +200,6 @@ export default function StudentDashboard() {
       {/* ------------------------------------------------ available labs */}
       <section>
         <SectionTitle icon={<FlaskConical size={15} />}
-          sub="Free right now - no confirmed booking running."
           action={<Link to="/labs" className="text-xs link">All {labs.length} laboratories</Link>}>
           Available laboratories
         </SectionTitle>
@@ -336,7 +334,7 @@ function StudentHelper() {
   if (!on) return null
   return (
     <section>
-      <SectionTitle icon={<Sparkles size={15} />} sub="Quick answers about your bookings, reports and free labs.">
+      <SectionTitle icon={<Sparkles size={15} />}>
         Ask Smart Lab
       </SectionTitle>
       <div className="card p-4"><AskTheLab mode="student" /></div>
@@ -351,7 +349,7 @@ function MyUsage() {
   const max = Math.max(1, ...(s?.weekly_hours ?? []).map(w => w.hours))
   return (
     <div>
-      <SectionTitle icon={<BarChart3 size={15} />} sub="Your own bookings over the last 90 days.">
+      <SectionTitle icon={<BarChart3 size={15} />} sub="Last 90 days">
         My lab time</SectionTitle>
       <div className="card p-4">
         {failed ? <p className="text-[13px] text-slate-400">Usage could not be loaded right now.</p>
@@ -379,14 +377,14 @@ function MyUsage() {
                   <div className="h-[2px] bg-ink-600/60 mt-0.5" />
                 </div>))}
             </div>
-            <div className="mt-1 text-[10.5px] text-slate-500 flex justify-between">
+            <div className="mt-1 text-[11.5px] text-slate-500 flex justify-between">
               <span>12 weeks ago</span><span>this week</span></div>
             {s.by_lab.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {s.by_lab.map(l => <Chip key={l.lab_code}>{l.lab_code} · {l.count}</Chip>)}
               </div>)}
             <p className="mt-2 text-[11.5px] text-slate-500">
-              Attended = the door recorded your entry during the booking.</p>
+              Attended = entered during the booking</p>
           </>}
       </div>
     </div>

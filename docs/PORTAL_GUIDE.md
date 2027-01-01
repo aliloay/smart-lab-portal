@@ -11,7 +11,7 @@ This project is a modular AIoT platform that runs on a local network and links t
 - **Four ESP32 nodes:** Master (door access: NFC, fingerprint, lock), Environment (temperature, humidity, gas, motion), Consumables (load-cell stock) and Reusables (NFC check-out, automatic lid). They report to the API over HTTP on local Wi-Fi.
 - **Vision-based presence:** a YOLO26s camera service detects and tracks people, and the backend cross-checks them against door entries ("person with no door entry", desk and PC occupancy). Detection is not identification; a person is named only by a clear face match or their own access event.
 - **One portal** for operations, security, resources, equipment, lab PCs, read-only robot monitoring (UR5e, FANUC), reports and phone-based "Scan the lab" views.
-- **Knowledge and automation:** an Obsidian vault is the project knowledge base; a local LLM agent answers questions from it with sources; 23 n8n workflows schedule checks and notifications while the backend makes every decision.
+- **Knowledge and automation:** an Obsidian vault is the project knowledge base; a local assistant answers questions about the project from checked answers, with sources; 27 n8n workflows schedule checks and notifications while the backend makes every decision.
 - **Local first:** core operations need no internet or cloud service.
 
 The **Smart Research Laboratory at GIU** is the development and demonstration environment. Hospitals, universities, banks and industrial sites are potential applications, not validated deployments.
@@ -32,7 +32,7 @@ The launcher checks Docker and `.env`, starts the stack, waits for the health ch
 | Document | Contents |
 |---|---|
 | [docs/release/PROJECT_COMPONENT_INVENTORY.md](release/PROJECT_COMPONENT_INVENTORY.md) | Every subsystem, its location and verified status (including what was proposed but not built: PLC, MQTT, Raspberry Pi) |
-| [docs/automation/workflow-inventory.md](automation/workflow-inventory.md) | All 23 workflows: trigger, steps, backend endpoints |
+| [docs/automation/workflow-inventory.md](automation/workflow-inventory.md) | The 23 numbered workflows: trigger, steps, backend endpoints |
 | [docs/release/REPOSITORY_PRE_UPDATE_AUDIT.md](release/REPOSITORY_PRE_UPDATE_AUDIT.md) | Repository state, exclusions and secret audit before this release |
 | [docs/release/CODE_OPTIMIZATION_REPORT.md](release/CODE_OPTIMIZATION_REPORT.md) | Maintenance changes and their tests |
 | [docs/release/GITHUB_RELEASE_REPORT.md](release/GITHUB_RELEASE_REPORT.md) | Tests run, push result, remaining issues |
@@ -87,13 +87,13 @@ Research Laboratory Management System*, German International University, Cairo.
   device outage history, maintenance flow vs SLA, environment and automation status - all
   counted from recorded rows, with explicit empty states instead of invented values
 - **n8n automation (optional)**: a transactional event outbox and a key-protected automation
-  API drive 12 workflows (reminders, denial bursts, offline escalation, reports, data quality,
+  API drive the workflows (reminders, denial bursts, offline escalation, reports, data quality,
   rule-based anomalies...). n8n never touches the door - see [AUTOMATION.md](AUTOMATION.md)
 - **AI lab assistant (optional)**: staff ask questions in plain language ("which lab has the
-  most no-shows?"). Answers come from the portal's own records through read-only tools.
+  most no-shows?"). Answers come from the portal's own records and from checked answers about the project.
   Students get their own helper for their bookings, reports, door refusals and free labs.
   Both know how the whole system works. Open it from the round chat button or the sidebar.
-  Runs **free on your own computer with Ollama** (two small models, one per chat). Also
+  No answer needs a language model; a small one on your own computer (**Ollama**, free) writes the summaries. Also
   a ranked "what to fix first" maintenance list, week-over-week trends and CSV/PDF export -
   see [AI_ASSISTANT.md](AI_ASSISTANT.md)
 - **Full audit trail** of every attempt, with the reason it was allowed or refused, exportable to CSV
@@ -146,7 +146,7 @@ Fanuc has a box; "Unknown" is a person with no door entry and no enrolled face.
 | [DEMO.md](DEMO.md) | a 15-minute demonstration script, with and without hardware |
 | [DOOR_SYSTEM.md](DOOR_SYSTEM.md) | firmware, wiring, launch order, troubleshooting |
 | [AI_ASSISTANT.md](AI_ASSISTANT.md) | the two AI assistants (free, with Ollama), what they know, speed, maintenance priority score, trends, CSV export |
-| [AUTOMATION.md](AUTOMATION.md) | event outbox, automation API, the 12 n8n workflows, analytics rules, failure modes |
+| [AUTOMATION.md](AUTOMATION.md) | event outbox, automation API, the n8n workflows, analytics rules, failure modes |
 
 ---
 

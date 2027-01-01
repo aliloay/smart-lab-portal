@@ -1,10 +1,16 @@
 # Smart Reusable Equipment Bin — modular firmware
 
-**Status:** compiles for ESP32 (Arduino core 3.3.12) in HARDWARE_TEST_MODE and
-FULL_SYSTEM_MODE. **Not yet run on hardware.** Every value marked `VERIFY` in
-`src/config.h` is a placeholder until measured on the real bin. Nothing below
-is a measured result; the "expected output" blocks show the *format* the
-firmware prints, not readings.
+**Status (30 December 2026):** the board runs `reuse-mod-0.13.4`, the version in this folder
+(Arduino core 3.3.12). New in 0.13: the scale is read all the time by its own task, every
+change of weight goes to the display and the portal, a scale without real readings shows
+`SCALE FAULT` instead of a wrong weight, and a lid opened by hand raises an alarm until it
+is closed. The servo pulse now comes from the MCPWM unit: the LEDC driver waits for the
+last duty value to take effect, and about half of the steps were lost. The lid opens in
+0.9 s and the motor backs off only when the lid is up. New in 0.10.1 to 0.10.8: the result
+of a take or return is repeated when the portal does not answer, the bin weighs also when
+the lid did not close, and a stale Wi-Fi connection is renewed.
+The bring-up steps below were written before the first run on hardware; their
+"expected output" blocks show the *format* the firmware prints, not readings.
 
 The earlier single-file firmware (`../SmartLab_Reusable_Bin/`, reuse-0.3) is
 kept unchanged for reference. This one talks to the same portal API.
@@ -21,7 +27,7 @@ kept unchanged for reference. This one talks to the same portal API.
 | `src/LoadCellManager.*` | HX711 + load cell: raw, grams/kg, stability, change detection, calibration |
 | `src/DisplayManager.*` | 16×2 I2C LCD: address by scan, rewrites only changed lines; `i2cScan()` |
 | `src/NFCManager.*` | PN532 (I2C): firmware-version check, UID, duplicate suppression |
-| `src/ServoManager.*` | MG90S on the pedal: press / hold / release, detach at rest, lockout |
+| `src/ServoManager.*` | MG996R, pulls the lid open with a cord: open / hold / release, detach at rest, lockout |
 | `src/LidSensorManager.*` | reed switch: LID_UNKNOWN / LID_OPEN / LID_CLOSED, debounced |
 | `src/RFIDManager.*` | **experimental**, reader-agnostic inventory (disabled until the reader is identified) |
 | `src/InventoryManager.*` | inventories as sets; `removed = before − after`, `added = after − before` |
@@ -40,7 +46,6 @@ kept unchanged for reference. This one talks to the same portal API.
 | HX711 | 0.6.5 | Rob Tillaart | load cell ADC |
 | LiquidCrystal I2C | 1.1.2 | Frank de Brabander | LCD (warns "avr only" - works on ESP32, as on the other nodes) |
 | Adafruit PN532 | 1.3.4 (+ Adafruit BusIO 1.17.4) | Adafruit | NFC |
-| ESP32Servo | 3.2.1 | Kevin Harrington, John K. Bennett | servo PWM |
 | ArduinoJson | 7.4.3 | Benoit Blanchon | portal replies |
 | RFID | **none chosen** | — | until the old reader's model is known |
 
@@ -51,8 +56,8 @@ Board: **ESP32 Dev Module** (FQBN `esp32:esp32:esp32`).
 | Part | ESP32 | Notes |
 |---|---|---|
 | HX711 DT / SCK | GPIO32 / GPIO33 | HX711 VCC per its board; DT is pulled up so a missing HX711 reads "not responding", not noise |
-| I2C SDA / SCL | GPIO21 / GPIO22 | LCD backpack and PN532 share the bus (different addresses) |
-| PN532 | I2C 0x24 | S1 = ON, S2 = OFF (I2C mode); IRQ/RESET not wired |
+| I2C SDA / SCL | GPIO21 / GPIO22 | LCD backpack |
+| PN532 | own I2C bus, GPIO18 / GPIO19, address 0x24 | S1 = ON, S2 = OFF (I2C mode); IRQ/RESET not wired |
 | LCD backpack | I2C, found by scan | 0x20–0x27 / 0x38–0x3F, never 0x24. **Measure its SDA/SCL pull-up voltage before connecting**: 5 V pull-ups need level shifting (hardware decision) |
 | Servo signal | GPIO25 | servo + and − from the **external 5 V** supply, GND common with the ESP32 |
 | Reed switch | GPIO27 → GND | internal pull-up; which level means "closed" is `REED_LEVEL_WHEN_CLOSED` (VERIFY) |
@@ -136,7 +141,9 @@ Enable `ENABLE_NFC_TEST`. PN532 switches **S1 ON, S2 OFF**. Expect `[I2C] Device
 Record: read success rate, maximum distance, orientation sensitivity.
 > Note: the hardware list has one PN532 so far, the door's. The bin needs its own.
 
-## 10. Servo test (pedal)
+## 10. Servo test
+
+Written for the first linkage, in which the servo pressed the pedal. Since 29 December 2026 it pulls the lid with a line; the steps are the same. Use a line that does not stretch (fishing line), as short as possible and just straight when the lid is closed: with the first cord the lid jumped. Saved on the board: idle 90, open 66, opening 900 ms, closing 2400 ms, back-off 5 degrees (`servo set idle|open|time|closetime|relax`).
 
 Enable `ENABLE_SERVO_TEST`. **The servo never moves at boot.**
 1. Servo powered from the external 5 V supply, GND common with the ESP32, signal on GPIO25. Servo horn **not yet linked** to the pedal.

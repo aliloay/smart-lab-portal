@@ -17,10 +17,10 @@ const kindLabel = (k: string) => k.replace(/_/g, ' ').toLowerCase().replace(/^\w
 
 function SourceTag({ source }: { source?: string | null }) {
   if (source === 'n8n') return (
-    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-semibold bg-violet-500/15 text-violet-300">
+    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] font-semibold bg-violet-500/15 text-violet-300">
       <Workflow size={11} /> n8n</span>)
   if (source === 'portal') return (
-    <span className="rounded px-1.5 py-0.5 text-[10.5px] font-semibold bg-accent-500/10 text-accent-300">portal</span>)
+    <span className="rounded px-1.5 py-0.5 text-[11.5px] font-semibold bg-accent-500/10 text-accent-300">portal</span>)
   return null
 }
 
@@ -86,7 +86,6 @@ export default function Notifications() {
   return (
     <div className="max-w-[1320px] mx-auto">
       <PageHeader eyebrow="Inbox" title="Notifications Center"
-        sub="Everything sent to you, from the portal and from the n8n automations."
         actions={(c?.unread ?? 0) > 0 ? (sure
           ? <div className="flex items-center gap-2" role="group" aria-label="Confirm">
               <span className="text-[13px] text-slate-300">Mark all {c!.unread} as read?</span>
@@ -122,9 +121,7 @@ export default function Notifications() {
           {(data?.kinds ?? []).map(k => <option key={k} value={k}>{kindLabel(k)}</option>)}
         </select>
       </div>
-      {tab === 'all' && (c?.all ?? 0) > (c?.n8n ?? 0) + (c?.portal ?? 0) && (
-        <p className="mt-2 text-[12px] text-slate-500">
-          Older notifications (before 6 Oct 2026) have no source tag: which path raised them was not recorded.</p>)}
+      
       <div className="mt-5" data-testid="notification-list">
         {data === null ? <Skeleton className="h-60" /> : rows.length === 0 ? (
           <div className="card"><EmptyState icon={<Bell size={20} />}

@@ -22,7 +22,7 @@ Every pin below is read from the firmware constants (9 Nov 2026). Wiring photos,
 | Reusables | Servo signal / lid reed | 25 / 27 | `PIN_SERVO`, `PIN_REED` |
 | Reusables | HX711 DT / SCK | 32 / 33 | `PIN_HX711_DT`, `PIN_HX711_SCK` |
 
-Reusables pins as in `firmware/SmartLab_Reusable_Bin_Modular/src/config.h` (reuse-mod-0.11; corrected 30 Nov 2026 after
+Reusables pins as in `firmware/SmartLab_Reusable_Bin_Modular/src/config.h` (reuse-mod-0.13.4, as on the board; corrected 30 Nov 2026 after
 the audit AUD-34 - the old rows were from the first bench version). Servo power comes from the external 5 V
 rail, not the ESP32.
 
@@ -30,7 +30,7 @@ Secrets (`WIFI_SSID`, `WIFI_PASS`, `DEVICE_KEY`) are in each node's git-ignored 
 
 ## Building and flashing
 
-Arduino CLI with the ESP32 core (FQBN `esp32:esp32:esp32`; core 3.3.x as recorded in the READMEs). Install the libraries named at the top of each `.ino` (Adafruit PN532, Adafruit ST7735/GFX, Adafruit Fingerprint, DHT sensor library, HX711, LiquidCrystal_I2C, ESP32Servo), then:
+Arduino CLI with the ESP32 core (FQBN `esp32:esp32:esp32`; core 3.3.x as recorded in the READMEs). Install the libraries named at the top of each `.ino` (Adafruit PN532, Adafruit ST7735/GFX, Adafruit Fingerprint, DHT sensor library, HX711, LiquidCrystal_I2C), then:
 
 ```powershell
 arduino-cli compile --fqbn esp32:esp32:esp32 firmware/SmartLab_Environment_Node

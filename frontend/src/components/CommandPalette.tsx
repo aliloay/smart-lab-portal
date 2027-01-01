@@ -1,5 +1,5 @@
 /**
- * Global search / command palette (Ctrl+K or Cmd+K, or the search button in the sidebar).
+ * Global search / command palette (Ctrl+K or Cmd+K, or the search button in the top bar).
  * Pages come from the user's OWN menu (so a student never sees staff pages); devices, incidents,
  * equipment and labs come from /api/search (staff only, bounded, debounced, stale requests
  * cancelled). It only navigates - nothing here starts an action on any device.
@@ -110,7 +110,7 @@ export default function CommandPalette({ pages, staff }: { pages: PaletteItem[];
               if (e.key === 'ArrowUp') { e.preventDefault(); setSel(s => Math.max(0, s - 1)) }
               if (e.key === 'Enter' && all[sel]) go(all[sel].to)
             }} />
-          <kbd className="text-[10px] text-slate-500 border border-ink-600 rounded px-1">Esc</kbd>
+          <kbd className="text-[11px] text-slate-500 border border-ink-600 rounded px-1">Esc</kbd>
         </div>
         <ul className="max-h-[50vh] overflow-auto py-1">
           {all.length === 0 && <li className="px-3 py-3 text-[13px] text-slate-500">{loading ? 'Searching…' : 'Nothing found.'}</li>}
@@ -118,14 +118,14 @@ export default function CommandPalette({ pages, staff }: { pages: PaletteItem[];
             <li key={h.type + h.to + h.title}>
               <button onMouseEnter={() => setSel(i)} onClick={() => go(h.to)}
                 className={`w-full text-left px-3 py-2 flex items-center gap-2 text-[13px] ${i === sel ? 'bg-accent-500/15 text-white' : 'text-slate-300'}`}>
-                <span className="text-[10.5px] uppercase tracking-wide text-slate-500 w-20 shrink-0">{h.type}</span>
+                <span className="text-[11.5px] uppercase tracking-wide text-slate-500 w-20 shrink-0">{h.type}</span>
                 <span className="truncate">{h.title}</span>
                 <span className="ml-auto text-[11px] text-slate-500 truncate">{h.subtitle}</span>
                 {i === sel && <CornerDownLeft size={12} className="text-slate-500 shrink-0" />}
               </button>
             </li>))}
         </ul>
-        <div className="px-3 py-1.5 border-t border-ink-600 text-[11px] text-slate-500">↑ ↓ to choose · Enter to open · navigation only - no action is started from here</div>
+        <div className="px-3 py-1.5 border-t border-ink-600 text-[11px] text-slate-500">↑ ↓ to choose · Enter to open </div>
       </div>
     </div>
   )

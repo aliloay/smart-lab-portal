@@ -4,7 +4,7 @@
 |---|---|---|---|
 | 1 | One backend (FastAPI + PostgreSQL) as the single record; devices only report over HTTP | Simple, testable, works on a LAN without a broker | No MQTT broker; each device needs a key and the API address |
 | 2 | Local-first: everything runs on one PC on the lab network | Privacy, no running costs, works without internet | One PC is a single point of failure; nightly backups mitigate data loss |
-| 3 | Fail-secure lock on the relay's NO contact | A fault or power loss must leave the door locked | Unlocking needs power; mechanical exit always works |
+| 3 | Fail-secure lock on the relay's NO contact | A fault or power loss must leave the door locked | Unlocking needs power; before a real installation a safe way out is needed |
 | 4 | Detection ≠ identity: YOLO only detects people; names need door, face or look evidence | Avoid naming people by guess | Some people stay "Unknown"; that is intended |
 | 5 | Robots are read-only; control adapters stay unavailable until commissioning sign-off | Safety | The twin mirrors; nothing can move a robot from the portal |
 | 6 | n8n schedules and notifies; the backend decides | Rules stay in tested code, workflows stay thin | Workflow changes cannot change a rule by accident |

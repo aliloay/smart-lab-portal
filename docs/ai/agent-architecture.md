@@ -1,5 +1,7 @@
 # Agent architecture
 
+> The path of a question since 29 December 2026 is described in [assistant-engine.md](assistant-engine.md). The parts below are still used: the reports, the booking proposals, the read-only tools for MCP clients and the guard. The pages no longer use the instant patterns and the tool loop directly.
+
 ```mermaid
 flowchart TD
   Q["Question"] --> R{"Instant route?<br/>(agent.py patterns)"}

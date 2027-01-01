@@ -1,8 +1,9 @@
-"""No published seed/demo password may live in tracked source, CI or scripts (audit S1, closed 2026-11-16).
+"""No published seed/demo password may live in any tracked file (audit S1, closed 2026-11-16; docs, tests and the
+briefing's list included since 2026-12-29).
 
 Run: py -m pytest -q tools/ops/test_no_published_passwords.py
-Allowed: isolated backend test fixtures (their own throw-away DB), the detector list in briefing.py that warns when a
-live account still uses a published default, docs/ (history), and this file.
+The only exception is this file, which holds the pattern. The briefing reads the values it warns about from the local
+environment (PUBLISHED_DEFAULT_PASSWORDS).
 """
 import re
 import subprocess
@@ -11,14 +12,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PUBLISHED = re.compile(r"\b(Student|Staff|Admin|Demo|Lab)#20\d\d\b")
 FALLBACK = re.compile(r"""E2E_PASSWORD\s*(\|\||\?\?)\s*['"]""")
-ALLOW_PREFIX = ("backend/tests/", "docs/", "tools/ops/test_no_published_passwords.py")
-ALLOW_FILES = {"backend/app/services/briefing.py"}   # PUBLISHED_DEFAULTS: the detector, not a credential in use
+ALLOW_PREFIX = ("tools/ops/test_no_published_passwords.py",)
 
 
 def _tracked():
     out = subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True).splitlines()
     for rel in out:
-        if rel.endswith((".png", ".jpg", ".pdf", ".onnx", ".lock", ".glb", ".dae", ".stl", ".woff2")):
+        if rel.lower().endswith((".png", ".jpg", ".webp", ".pdf", ".onnx", ".lock", ".glb", ".dae", ".stl", ".woff2",
+                                 ".step", ".sldprt", ".sldasm")):      # pictures, models and CAD files hold no text
             continue
         yield rel
 
@@ -26,7 +27,7 @@ def _tracked():
 def _scan(rx, allow=True):
     hits = []
     for rel in _tracked():
-        if allow and (rel.startswith(ALLOW_PREFIX) or rel in ALLOW_FILES):
+        if allow and rel.startswith(ALLOW_PREFIX):
             continue
         try:
             text = (ROOT / rel).read_text(encoding="utf-8", errors="ignore")

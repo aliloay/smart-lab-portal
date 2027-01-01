@@ -34,7 +34,7 @@ export function Heatmap({ data, unit, fromHour = 6, toHour = 23, tone = 'accent'
            style={{ gridTemplateColumns: `34px repeat(${hours.length}, minmax(16px, 1fr))` }}>
         <span />
         {hours.map(h => (
-          <span key={h} className="text-[10px] text-slate-500 text-center tnum">
+          <span key={h} className="text-[11px] text-slate-500 text-center tnum">
             {h % 3 === 0 ? String(h).padStart(2, '0') : ''}
           </span>
         ))}
@@ -54,7 +54,7 @@ export function Heatmap({ data, unit, fromHour = 6, toHour = 23, tone = 'accent'
           </Row>
         ))}
       </div>
-      {xTitle && <div className="mt-1 text-center text-[10.5px] text-slate-500">{xTitle} · rows = day of week</div>}
+      {xTitle && <div className="mt-1 text-center text-[11.5px] text-slate-500">{xTitle} · rows = day of week</div>}
       <div className="mt-3 flex items-center gap-2 text-[11px] text-slate-500">
         <span>colour = {unit}:</span>
         <span>less</span>
@@ -106,8 +106,7 @@ export function Funnel({ steps }: { steps: { step: string; count: number }[] }) 
         )
       })}
       <li className="text-[11.5px] text-slate-500 pt-1">
-        Step counts come from separate events and can exceed the step before them - a
-        biometric retry is counted each time it is recorded.
+        A retry counts again, so a step can exceed the one before.
       </li>
     </ol>
   )

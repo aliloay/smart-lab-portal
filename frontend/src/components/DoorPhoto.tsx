@@ -88,8 +88,7 @@ export default function DoorPhoto({ userId, savedSubject }: { userId: number; sa
                   </button>))}
               </div>
             </div>
-          ) : <p className="text-[11.5px] text-slate-500">Full photos from the door camera appear here after this person
-              is recognised at the door a few times (or after the next face enrollment).</p>}
+          ) : <p className="text-[11.5px] text-slate-500">Photos appear here after a few door entries.</p>}
           {(info.training ?? []).length > 0 && (
             <div>
               <div className="text-[11.5px] text-slate-400 mb-1.5">From face training ({info.training!.length}) - face-only
@@ -102,7 +101,7 @@ export default function DoorPhoto({ userId, savedSubject }: { userId: number; sa
                           onClick={() => run(`c${c}`, () => api.doorPhotoChoose(userId, { from: 'candidate', candidate: c }), 'Door photo chosen.')}>
                     <AuthedImg path={`/users/${userId}/door-photo/candidate/${c}.jpg`} alt="Training photo"
                                className="w-full aspect-square object-cover" />
-                    <span className={`absolute bottom-0 inset-x-0 text-[9px] text-center ${c.startsWith('s')
+                    <span className={`absolute bottom-0 inset-x-0 text-[11px] text-center ${c.startsWith('s')
                       ? 'bg-accent-600/70 text-white' : 'bg-ink-900/70 text-slate-300'}`}>{c.startsWith('s') ? 'colour' : 'grey'}</span>
                   </button>))}
               </div>

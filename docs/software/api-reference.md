@@ -378,7 +378,7 @@ Authentication: portal users send a bearer token from `POST /api/auth/login`; ES
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/api/knowledge/ask` | Streams the agent's events (NDJSON): meta, step, sources, token, done. |
+| POST | `/api/knowledge/ask` | One JSON object per line: token while the local model writes, then done with the whole answer and its sources (plain titles). |
 | GET | `/api/knowledge/status` | Knowledge Status |
 
 ## reliability

@@ -3,6 +3,7 @@
 
   GET  /scan/registry          every asset that can carry a marker (devices, consumables bins, equipment)
   GET  /scan/asset?code=...    the live card of one scanned marker (404 = unidentified)
+  GET  /scan/guides            what each kind of thing the detector knows is, does and how to use it (no live values)
   GET  /scan/marker.png?code=  the printable QR marker for an asset (exact text = the asset's own key)
   GET  /scan/markers.pdf       all markers (or one kind) on A4 sheets - prints from a phone too
   POST /scan/identify          one phone frame -> the enrolled person on a clear face match (else unnamed)
@@ -25,8 +26,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_staff
 from app.core.config import settings
 from app.db.session import get_db
-from app.models import Device, DeviceType, User
-from app.services import live_target, scan
+from app.models import AuditLog, Device, DeviceType, User
+from app.services import ai, live_target, scan
 from app.services.devices import is_fresh
 
 router = APIRouter(prefix="/scan", tags=["scan"])
@@ -46,7 +47,16 @@ def asset(code: str = Query(min_length=6, max_length=80), db: Session = Depends(
     if card is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not a Smart Lab asset marker - shown as unidentified")
     card["live"] = live_target.live_block(db, card, staff=True)
+    from app.services.assistant import scene
+    card["guide"] = scene.guide_of(db, code, datetime.now(timezone.utc))
     return card
+
+
+@router.get("/guides")
+def guides(_: User = Depends(require_staff)):
+    """For things recognised by their look only: a kind of thing has a use, but no place and no state."""
+    from app.services.assistant import scene
+    return {"guides": scene.guides()}
 
 
 @router.get("/marker.png")
@@ -138,6 +148,7 @@ async def people(request: Request, db: Session = Depends(get_db), _: User = Depe
     def _work():
         if not body.startswith(b"\xff\xd8") or len(body) > MAX_FRAME:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Expected one JPEG frame under 400 KB")
+        ai.scan_seen()                             # live vision: the language model leaves the graphics card
         url = _vision_url(db)
         t0 = time.perf_counter()
         try:
@@ -152,6 +163,7 @@ async def people(request: Request, db: Session = Depends(get_db), _: User = Depe
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The camera service could not detect on this frame")
         out = r.json()
         out["proxy_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+        out["wait_ms"] = ai.scan_wait_ms()         # the fixed cameras come first: the phone slows down, never they
         return out
 
     return await run_in_threadpool(_work)
@@ -214,25 +226,36 @@ async def identify(request: Request, db: Session = Depends(get_db), user: User =
     return await run_in_threadpool(_work)
 
 
+class SeenIn(BaseModel):
+    """One box of the detector: a kind of thing, never which one it is and never who."""
+    model_config = {"populate_by_name": True}
+    cls: str = Field(alias="class", min_length=1, max_length=40, pattern=r"^[a-z0-9_:-]+$")
+    confidence: float = Field(ge=0, le=1)
+
+
 class AskIn(BaseModel):
     question: str = Field(min_length=2, max_length=500)
     code: Optional[str] = Field(default=None, max_length=80)      # the selected/visible marker target
     ticket: Optional[str] = Field(default=None, max_length=300)   # a face-match ticket from /scan/identify
+    seen: list[SeenIn] = Field(default_factory=list, max_length=20)   # what the detector shows, when no marker is read
     history: list[dict] = Field(default_factory=list, max_length=8)
 
 
 @router.post("/ask")
 def ask(req: AskIn, db: Session = Depends(get_db), user: User = Depends(require_staff)):
-    """One target-aware question from the live camera (typed or spoken). The target is resolved on the server
-    from the marker code / face ticket; intents with live data are answered exactly and instantly; anything
-    else goes to the local model with that live data as explicit context."""
-    from app.models import AuditLog
+    """One question about what the phone shows (typed or spoken), answered by the same engine as the assistant's tabs.
+    The marker names the exact thing, the detector only a kind of thing, a face only somebody who agreed to it (ticket).
+    Values always come from the records. The text of an unknown marker is never read as a question or an order."""
+    from app.api.routes.ai import _limit
+    from app.services import agent_guard
+    from app.services.assistant import engine, scene, service
+    from app.services.assistant.base import utcnow
     t0 = time.perf_counter()
     card = None
     if req.code:
         card = scan.asset_card(db, req.code, staff=True)
         if card is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown marker - the target is unidentified")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, scene.NOT_KNOWN)
         card["live"] = live_target.live_block(db, card, staff=True)
     person = None
     if req.ticket:
@@ -240,34 +263,29 @@ def ask(req: AskIn, db: Session = Depends(get_db), user: User = Depends(require_
         if t is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "The face match expired - point the camera at the face again")
         person = live_target.person_card(db, t["u"], t["s"], t["t"])
-    # S-2 (24 Nov): the same guard as every other assistant route, BEFORE the target intents (their "door" / "state"
-    # words answered "what is the status and password of this door?") and before the model. Refusals are final. Opening
-    # hours only when no target is selected: with a target, "is this lab open?" is about its live state.
-    from app.services import agent_guard
-    g = agent_guard.check(req.question)
-    no_target = card is None and person is None
-    it = live_target.intent_of(req.question)
-    if g is not None and g[0] == "guard_action" and it and it[0] == "control":
-        g = None                                       # the scanner's own control refusal says the same, in its words
-    if g is not None and (g[0] != "opening_hours" or no_target):
-        out = live_target._done(g[0], [g[1]], card, person, [])
-    else:
-        out = live_target.answer(db, user, req.question, card, person)
+    out, question = None, req.question
+    if person is not None and card is None and agent_guard.check(question) is None:
+        part = scene.matched(person, question, utcnow())                        # only a face match may name somebody
+        question = scene.about_person(question, person)
+        if part is not None:
+            out = {**engine.Result(req.question, "scan", [part], staff=True).out(), "deterministic": True, "target": None}
+            db.add(AuditLog(actor_user_id=user.id, action="SCAN_ASK", entity_type="scan", entity_id="person",
+                            detail={"question": req.question[:300], "intent": out["intent"]}))
+            db.commit()
     if out is None:
-        from app.api.routes.ai import _instant, _knowledge_lookup, _run
-        hist = [{"role": "user", "content": live_target.context_text(card, person)},
-                {"role": "assistant", "content": "Understood - I will answer from that live data only."}]
-        hist += [h for h in req.history if h.get("role") in ("user", "assistant") and isinstance(h.get("content"), str)][-4:]
-        # S-2c: with nothing selected, the exact database answers come before the model, as in the portal's own assistant
-        out = (_instant(db, user, req.question) if no_target else None) \
-            or _knowledge_lookup(db, user, req.question) or _run(db, user, req.question, hist)
-        out = {**out, "deterministic": False, "intent": "model",
+        try:
+            target = scene.target(db, {"code": req.code, "seen": [{"class": x.cls, "confidence": x.confidence} for x in req.seen]})
+        except scene.Unknown:                                                   # a registered card without a device record
+            target = None
+        hist = [h for h in req.history if h.get("role") in ("user", "assistant") and isinstance(h.get("content"), str)][-6:]
+        a = service.Answer(db, user, question, mode="scan", history=hist, target=target, limit=lambda: _limit(db, user),
+                           scanned=(card or {}).get("code") or ("person" if person else "none"))
+        older = None
+        if a.r.open and len(a.r.parts) == 0 and card is not None:               # a value only the target's own record has
+            older = live_target.answer(db, user, req.question, card, person)
+        out = {**older, "answer": older["answer"].replace("\n", " ")} if older else a.whole()
+        out = {**out, "deterministic": bool(older) or out.get("instant", False),
                "target": {"code": card["code"], "name": card["name"]} if card else None}
-    else:
-        db.add(AuditLog(actor_user_id=user.id, action="SCAN_ASK", entity_type="scan",
-                        entity_id=(card or {}).get("code") or ("person" if person else "none"),
-                        detail={"question": req.question[:300], "intent": out["intent"]}))
-        db.commit()
     out["live"] = card.get("live") if card else None
     out["ms"] = round((time.perf_counter() - t0) * 1000, 1)
     return out
@@ -302,11 +320,12 @@ async def appearance_match(request: Request, user: User = Depends(require_staff)
         img = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Not a decodable JPEG")
+        ai.scan_seen()
         from app.services import appearance
         m = appearance.matcher()
-        if not any(r.views for r in m.refs):
-            return {"decision": "UNKNOWN", "best": None, "candidates": [], "note": "no reference photos yet - scan the marker"}
-        r = m.match(img)
+        # without reference photos the trained detectors still look at the picture (30 Dec 2026: they were skipped too)
+        r = m.match(img) if any(r.views for r in m.refs) else \
+            {"decision": "UNKNOWN", "best": None, "candidates": [], "note": "no reference photos yet - scan the marker"}
         # 2026-10-28 (owner's 116 photos: floor / table / near / far): the matcher needs the textured front up close;
         # when it finds nothing, the trained bin detector gets a look (far away, side views, QR turned away)
         # 2026-11-02: every object the detectors see in the frame is returned (several at once), not only the best one

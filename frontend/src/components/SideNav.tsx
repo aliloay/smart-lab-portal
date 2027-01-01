@@ -37,11 +37,11 @@ export default function SideNav({ badges, onNavigate }: { badges: Record<BadgeKe
         return (
           <div key={g.id} data-group={g.id} className="pt-3 first:pt-1">
             {g.pinned
-              ? <div className={`label !text-[10.5px] !text-slate-400 px-3.5 pb-1.5 ${WIDE}`}>{g.title}</div>
+              ? <div className={`label !text-[11.5px] !text-slate-400 px-3.5 pb-1.5 ${WIDE}`}>{g.title}</div>
               : <button type="button" aria-expanded={shown} aria-controls={`nav-${g.id}`} onClick={() => toggle(g.id, shown)}
-                  className={`label !text-[10.5px] !text-slate-400 hover:!text-slate-200 w-full min-h-[32px] flex items-center gap-1.5 px-3.5 rounded-lg ${WIDE}`}>
+                  className={`label !text-[11.5px] !text-slate-400 hover:!text-slate-200 w-full min-h-[32px] flex items-center gap-1.5 px-3.5 rounded-lg ${WIDE}`}>
                   <span className="flex-1 text-left">{g.title}</span>
-                  {sum > 0 && <span className="tnum text-[10.5px] px-1.5 rounded bg-ink-600 text-slate-100">{sum > 99 ? '99+' : sum}</span>}
+                  {sum > 0 && <span className="tnum text-[11.5px] px-1.5 rounded bg-ink-600 text-slate-100">{sum > 99 ? '99+' : sum}</span>}
                   <ChevronRight size={13} className={`transition-transform ${shown ? 'rotate-90' : ''}`} />
                 </button>}
             <div className="hidden lg:group-data-[compact=true]/side:block h-px bg-ink-600/60 mx-3 mb-2" aria-hidden />

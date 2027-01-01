@@ -36,6 +36,7 @@ struct Parts {
   LidSensorManager &lid; RFIDManager &rfid; WiFiManager &wifi; BackendClient &portal; FaultManager &faults;
 };
 
+struct CompleteReply;
 class TransactionManager {
  public:
   explicit TransactionManager(Parts p) : _p(p) {}
@@ -51,16 +52,25 @@ class TransactionManager {
   void startCycle(TxKind kind);
   bool weighStable(uint32_t timeoutMs, float *grams);   // true when done (value or NAN)
   void finishVerifying();
+  bool sendAgain(const CompleteReply &r, uint32_t since);   // 0.10.6: no answer from the portal: wait a second and repeat
   void finish(bool verified, const String &l1, const String &l2);
   void fail(const String &l1, const String &l2);
   String extraJson() const;
   void heartbeat();
+  void watchBin();                      // 0.13: lid opened by hand, weight changes without a request
+  bool waitingForRequest() const;
 
   Parts _p;
   BinState _state = BinState::BOOT;
   uint32_t _enteredMs = 0, _lastHeartbeatMs = 0, _lastPollMs = 0;
   uint32_t _itemSeenMs = 0, _changeSinceMs = 0, _settledMs = 0, _lastMoveMs = 0;
   float _liveDeltaG = NAN;
+  // 0.13: the lid opened by hand
+  bool _lidSeenClosed = false;          // only a lid that was closed can be 'opened by hand'
+  bool _byHand = false, _byHandTold = false;
+  uint32_t _lidOpenSinceMs = 0, _lidClosedSinceMs = 0, _lastLidTryMs = 0, _lastWeightSentMs = 0;
+  float _handBeforeG = NAN, _sentG = NAN, _stepSentG = NAN;
+  struct Pending { float d, g; bool used; } _unsent = {0, 0, false};   // a change the portal has not got yet
   bool _rfidStarted = false;
   // the current transaction
   CycleObservation _obs;

@@ -1,10 +1,12 @@
 {
  "repo": "../..",
- "vault": "C:/Users/dell/SmartLabKnowledge/vault",
- "data": "C:/Users/dell/SmartLabKnowledge/data",
+ "vault": "~/SmartLabKnowledge/vault",
+ "data": "~/SmartLabKnowledge/data",
  "ollama": "http://127.0.0.1:11434",
  "model": "qwen3:1.7b",
  "agent_model": "qwen3:1.7b",
  "llm_on_cpu": true,
+ "llm_gpu_policy": "auto",
+ "camera_ports": [5100, 5101],
  "llm_timeout_s": 240
 }

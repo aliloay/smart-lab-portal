@@ -35,4 +35,4 @@ The four node renders were not re-rendered for this image; the existing renders 
 
 ## Not shown, on purpose
 
-No PLC, Raspberry Pi gateway, MQTT broker or robot motion control (none is implemented). No "100% offline" claim (the formal offline run is still open). The router and cabling are not drawn. No separate university logo was added; the one visible is part of the portal screenshot.
+No PLC, Raspberry Pi gateway, MQTT broker or robot motion control (none is implemented). No "100% offline" claim (the offline run of 29 December 2026 did not cover cameras and robots). The router and cabling are not drawn. No separate university logo was added; the one visible is part of the portal screenshot.

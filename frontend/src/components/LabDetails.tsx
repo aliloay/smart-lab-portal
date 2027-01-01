@@ -280,7 +280,7 @@ const Empty = ({ children }: { children: ReactNode }) =>
 function Big({ label, value, icon, tone }: { label: string; value: string; icon: ReactNode; tone: Tone }) {
   return (
     <div className="rounded-xl border border-ink-600/60 bg-ink-900/60 px-3 py-2 min-w-0">
-      <div className="text-[10.5px] uppercase tracking-[0.16em] text-slate-400">{label}</div>
+      <div className="text-[11.5px] uppercase tracking-[0.16em] text-slate-400">{label}</div>
       <div className={`flex items-center gap-2 text-[22px] font-extrabold leading-tight ${TEXT[tone]}`}>
         {icon}<span className="truncate">{value}</span></div>
     </div>

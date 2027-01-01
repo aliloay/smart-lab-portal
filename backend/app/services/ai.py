@@ -31,6 +31,7 @@ import json
 import re
 import logging
 import time
+from collections import deque
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
@@ -140,6 +141,17 @@ def health() -> dict:
     return {**out, **_refresh_health()}
 
 
+_NO_WRITER = ("off", "none", "false", "0")
+
+
+def writer_model() -> Optional[str]:
+    """The model for the few answers without a record and without a checked answer; None = nothing is written."""
+    name = settings.AI_WRITER_MODEL.strip() or settings.OLLAMA_MODEL
+    if name.lower() in _NO_WRITER or provider() != "ollama":
+        return None
+    return None if name in (_health.get("value") or {}).get("not_downloaded", []) else name
+
+
 def _refresh_health() -> dict:
     extra: dict[str, Any]
     try:
@@ -149,7 +161,8 @@ def _refresh_health() -> dict:
         have |= {n.removesuffix(":latest") for n in have}
         missing = [m for m in {settings.OLLAMA_MODEL, settings.ollama_student_model}
                    if m not in have]
-        extra = {"reachable": True, "missing_models": sorted(missing)}
+        extra = {"reachable": True, "missing_models": sorted(missing),
+                 "not_downloaded": [m for m in [settings.AI_WRITER_MODEL.strip()] if m and m.lower() not in _NO_WRITER and m not in have]}
     except (httpx.HTTPError, ValueError):
         extra = {"reachable": False, "missing_models": []}
     _health.update(at=time.monotonic(), value=extra, busy=False)
@@ -373,29 +386,97 @@ OLLAMA_FALLBACK_CTX = 4096
 # was 24h, then 30m, then 10m (RAM). 2026-11-11 (owner: "answer instantly"): 30m again, settable. Measured: a question
 # after an unload waited 30 s (portal) / 63 s (direct); kept loaded the model holds ~0.6 GB RAM (qwen2.5:1.5b on GPU).
 OLLAMA_KEEP_ALIVE = __import__("os").environ.get("OLLAMA_KEEP_ALIVE", "30m")
+WRITER_KEEP_ALIVE = "15m"             # the writer is needed rarely and holds up to 2.8 GB: not for hours
 # Set once the GPU has failed and the processor worked (until restart).
 _ollama_state = {"cpu": False}
 _gate_cache: dict[str, Any] = {"at": 0.0, "cpu": True, "reason": "not asked yet"}
+GATE_GRACE_S = 8.0
 
 
 def gpu_gate() -> dict:
     """The camera-first decision both assistants follow (tools/knowledge/gpu_gate.py, served by the
-    knowledge service at /gpu-gate). Asked at most every 5 s; anything wrong -> CPU (cameras first)."""
+    knowledge service at /gpu-gate). Asked at most every 2 s (the service itself looks every 3 s, so the
+    answer comes at once); anything wrong -> CPU (cameras first)."""
     now = time.monotonic()
-    if now - _gate_cache["at"] < 5.0:
+    if now - _gate_cache["at"] < 2.0:
         return _gate_cache
-    cpu, reason = True, "knowledge service not reachable - CPU"
+    cpu, reason, body = True, "knowledge service not reachable - CPU", {}
     if settings.KB_SERVICE_KEY:
         try:
-            r = httpx.get(settings.KB_SERVICE_URL.rstrip("/") + "/gpu-gate",
+            r = httpx.get(settings.KB_SERVICE_URL.rstrip("/") + "/gpu-gate" + ("?processor=1" if settings.OLLAMA_CPU_ONLY else ""),
                           headers={"X-KB-Key": settings.KB_SERVICE_KEY}, timeout=httpx.Timeout(6.0, connect=1.0))
             r.raise_for_status()
             body = r.json()
             cpu, reason = body.get("device") != "gpu", str(body.get("reason", ""))[:200]
+            _gate_cache["good"] = now
+        except (httpx.HTTPError, ValueError):
+            # One slow second of the laptop is not "the gate is gone": its last answer counts for GATE_GRACE_S. A camera that
+            # starts in this time is still first, because the gate itself takes the model off the card.
+            if now - _gate_cache.get("good", -1e9) < GATE_GRACE_S:
+                _gate_cache["at"] = now
+                return _gate_cache
+    _gate_cache.update(at=now, cpu=cpu, reason=reason, body=body if isinstance(body, dict) else {})
+    return _gate_cache
+
+
+# 2026-12-29: a running phone scan is live vision like a camera. The gate is told, and this process knows it at once.
+SCAN_LEASE_S = 20.0
+_scan = {"at": -1e9, "told": -1e9}
+
+
+def scan_running() -> bool:
+    """Has "Scan the lab" sent a picture in the last 20 seconds?"""
+    return time.monotonic() - _scan["at"] < SCAN_LEASE_S
+
+
+def scan_seen() -> None:
+    """The phone scan sent a picture: the graphics card belongs to live vision. The gate is told at most every 5 s,
+    in the background - a picture never waits for it."""
+    now = time.monotonic()
+    _scan["at"] = now
+    if now - _scan["told"] < 5.0 or not settings.KB_SERVICE_KEY:
+        return
+    _scan["told"] = now
+
+    def tell() -> None:
+        try:
+            httpx.post(settings.KB_SERVICE_URL.rstrip("/") + "/vision-lease", headers={"X-KB-Key": settings.KB_SERVICE_KEY},
+                       json={"owner": "phone scan", "ttl": SCAN_LEASE_S}, timeout=httpx.Timeout(6.0, connect=1.0))
+        except httpx.HTTPError:
+            pass                                    # without the gate the assistant uses the processor anyway
+    threading.Thread(target=tell, daemon=True, name="scan-lease").start()
+
+
+# How the last answers of the language model ran (developers only, /ai/diagnostics): numbers, never questions or texts.
+RUNS: deque = deque(maxlen=50)
+
+
+def _note_run(model: str, device: str, first_s: Optional[float], total_s: float, end: dict) -> None:
+    n, took = end.get("eval_count") or 0, (end.get("eval_duration") or 0) / 1e9
+    RUNS.append({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "model": model, "device": device,
+                 "first_word_s": None if first_s is None else round(first_s, 2), "total_s": round(total_s, 2), "tokens": n,
+                 "tokens_per_s": round(n / took, 1) if took else None, "load_s": round((end.get("load_duration") or 0) / 1e9, 2)})
+
+
+def diagnostics() -> dict:
+    """Graphics card, cameras and answer times for an administrator. Read only."""
+    out: dict[str, Any] = {"gate": gpu_gate().get("body") or {}, "scan_running": scan_running(), "answers": list(RUNS), "changes": []}
+    if settings.KB_SERVICE_KEY:
+        try:
+            r = httpx.get(settings.KB_SERVICE_URL.rstrip("/") + "/gpu-gate/changes", headers={"X-KB-Key": settings.KB_SERVICE_KEY},
+                          timeout=httpx.Timeout(4.0, connect=1.0))
+            r.raise_for_status()
+            out["changes"] = r.json().get("changes") or []
         except (httpx.HTTPError, ValueError):
             pass
-    _gate_cache.update(at=now, cpu=cpu, reason=reason)
-    return _gate_cache
+    return out
+
+
+def scan_wait_ms() -> int:
+    """Extra wait before the phone's next picture (it sends at most one every 0.8 s anyway). Normally none; when a fixed
+    camera falls below 80 % of its own rate, the phone slows down to about one picture in 3 s - never the camera."""
+    cams = [c for c in (gpu_gate().get("body") or {}).get("cameras") or [] if c.get("state") == "live"]
+    return 2500 if any(c.get("want_fps") and c.get("fps") and c["fps"] < 0.8 * c["want_fps"] for c in cams) else 0
 
 
 def cpu_now() -> bool:
@@ -404,8 +485,17 @@ def cpu_now() -> bool:
     if settings.OLLAMA_CPU_ONLY or _ollama_state["cpu"]:
         return True
     if settings.OLLAMA_GPU_POLICY == "auto":
-        return gpu_gate()["cpu"]
+        return scan_running() or gpu_gate()["cpu"]
     return False
+
+
+def busy_with() -> Optional[str]:
+    """Why an answer is written on the processor right now, when live vision is the reason: "cameras", "scan" or None."""
+    if settings.OLLAMA_GPU_POLICY != "auto" or not cpu_now():
+        return None
+    if scan_running():
+        return "scan"
+    return "cameras" if any(c.get("state") == "live" for c in (gpu_gate().get("body") or {}).get("cameras") or []) else None
 OLLAMA_EXTRA = """
 - Only call the tools listed. Call a tool before answering any question
   about numbers, labs, issues or devices.
@@ -728,10 +818,12 @@ def _ollama_stream(model: str, messages: list[dict], num_predict: Optional[int] 
             options["num_thread"] = settings.OLLAMA_NUM_THREAD
         if num_predict:
             options["num_predict"] = num_predict
+        rare = model == settings.AI_WRITER_MODEL.strip() != settings.OLLAMA_MODEL
         body: dict[str, Any] = {"model": model, "messages": messages, "stream": True, "options": options,
-                                "keep_alive": OLLAMA_KEEP_ALIVE}
+                                "keep_alive": WRITER_KEEP_ALIVE if rare else OLLAMA_KEEP_ALIVE}
         if thinks(model) and not settings.OLLAMA_THINK:
             body["think"] = False
+        began, first = time.monotonic(), None
         try:
             with httpx.stream("POST", settings.OLLAMA_URL.rstrip("/") + "/api/chat", json=body,
                               timeout=httpx.Timeout(240.0, connect=2.0)) as r:
@@ -752,8 +844,10 @@ def _ollama_stream(model: str, messages: list[dict], num_predict: Optional[int] 
                         raise AIUnavailable(f"The local model stopped with an error: {str(part['error'])[:200]}")
                     piece = (part.get("message") or {}).get("content") or ""
                     if piece:
+                        first = first if first is not None else time.monotonic() - began
                         yield piece
                     if part.get("done"):
+                        _note_run(model, "cpu" if options.get("num_gpu") == 0 else "gpu", first, time.monotonic() - began, part)
                         break
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             _health.update(at=time.monotonic(), value={"reachable": False, "missing_models": []}, busy=False)

@@ -274,8 +274,7 @@ export default function LabDetail() {
           {/* -------------------------------------------------- experiments */}
           {staff && (
             <section>
-              <SectionTitle icon={<FlaskConical size={15} />}
-                sub="Experiments run on this laboratory's devices.">Experiments</SectionTitle>
+              <SectionTitle icon={<FlaskConical size={15} />}>Experiments</SectionTitle>
               <Suspense fallback={<Skeleton className="h-32" />}><LabExperiments labId={labId} embedded /></Suspense>
             </section>)}
 
@@ -380,8 +379,7 @@ export default function LabDetail() {
 
           {/* ------------------------------------------------- environment */}
           <section>
-            <SectionTitle icon={<Gauge size={15} />}
-              sub="Real sensor readings only - nothing is estimated.">Environment</SectionTitle>
+            <SectionTitle icon={<Gauge size={15} />}>Environment</SectionTitle>
             <div className="card p-4 space-y-3">
               <SafetyStates labId={labId} />
               <EnvironmentPanel env={twin?.environment ?? null} compact />
@@ -391,9 +389,7 @@ export default function LabDetail() {
                   {lab.has_controller ? `${status.occupants} / ${lab.capacity}` : 'No door data'}
                 </span>
               </div>
-              <p className="text-[11.5px] text-slate-400 leading-relaxed">
-                Occupancy comes from door sessions. Energy is not metered in this laboratory.
-              </p>
+              
             </div>
           </section>
 
@@ -451,7 +447,7 @@ function DayStrip({ days, openHours }: { days: { day: string; booked_hours: numb
       <div className="text-[11.5px] text-slate-300 mb-1">Booked hours per day</div>
       <div className="flex gap-2">
         {/* y axis: hours booked that day */}
-        <div className="flex flex-col justify-between items-end h-24 text-[10px] text-slate-500 tnum w-9 shrink-0">
+        <div className="flex flex-col justify-between items-end h-24 text-[11px] text-slate-500 tnum w-9 shrink-0">
           {ticks.map(t => <span key={t}>{Number.isInteger(t) ? t : t.toFixed(1)} h</span>)}
         </div>
         <div className="flex-1">
@@ -469,12 +465,12 @@ function DayStrip({ days, openHours }: { days: { day: string; booked_hours: numb
             })}
           </div>
           {/* x axis: one bar per calendar day; a date every 7 days */}
-          <div className="mt-1 flex gap-1 pl-1 text-[10px] text-slate-500 tnum">
+          <div className="mt-1 flex gap-1 pl-1 text-[11px] text-slate-500 tnum">
             {days.map((d, i) => (
               <span key={d.day} className={`flex-1 text-center ${d.day === today ? 'text-accent-200 font-semibold' : ''}`}>
                 {d.day === today ? 'today' : i % 7 === 0 ? d.day.slice(5) : ''}</span>))}
           </div>
-          <div className="text-center text-[10.5px] text-slate-500 mt-0.5">Date (one bar = one day)</div>
+          <div className="text-center text-[11.5px] text-slate-500 mt-0.5">Date (one bar = one day)</div>
         </div>
       </div>
       <div className="mt-1 text-[11px] text-slate-500 flex flex-wrap gap-3">

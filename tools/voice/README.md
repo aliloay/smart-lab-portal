@@ -8,7 +8,7 @@ with "Stop speaking".
 
 | Part | What | Where |
 |---|---|---|
-| Speech-to-text | faster-whisper `base.en`, CPU int8, 2 threads, **one at a time** (busy = 429) | `voice_service.py` on this laptop |
+| Speech-to-text | faster-whisper `tiny.en`, CPU int8, 2 threads, **one at a time** (busy = 429) | `voice_service.py` on this laptop |
 | Text-to-speech | Piper `en_US-lessac-medium` (local), sentence by sentence; falls back to the browser's voice | same |
 | Portal | `POST /api/voice/transcribe` and `POST /api/voice/speak` (signed-in users; hourly limit), `GET /api/voice/status` | `backend/app/api/routes/voice.py` |
 | Browser | MediaRecorder (opus), mic released after every question; `lib/voice.ts`, `components/ai.tsx` | |
@@ -21,20 +21,31 @@ The microphone needs the HTTPS portal address (or localhost), the same as the ph
 py -3.12 tools/voice/voice_service.py      # 127.0.0.1:5320; key VOICE_KEY in tools/voice/voice.env (git-ignored)
 ```
 Backend `.env`: `VOICE_KEY=<same value>` (compose passes `VOICE_URL` / `VOICE_KEY`), then rebuild/restart the backend.
-Models (git-ignored): Whisper is cached from Hugging Face on first start (`Systran/faster-whisper-base.en`, ~140 MB);
+Models (git-ignored): Whisper is cached from Hugging Face on first start (`Systran/faster-whisper-tiny.en`);
 `models/en_US-lessac-medium.onnx` + `.json` from `rhasspy/piper-voices` v1.0.0 (63 MB).
-`VOICE_STT_MODEL=tiny.en` is faster (see below).
+`tiny.en` is the default; `VOICE_STT_MODEL=base.en` selects the larger model (see below).
 
 ## Measured on this laptop (2026-10-26)
-Synthetic test speech (Piper voice, 5 lab questions). This is **not** a real voice or accent; a test with real
-speakers is still to do.
+Synthetic test speech (Piper voice, 5 lab questions). This is **not** a real voice; the test with a human voice follows below.
 
 | STT model (CPU int8, 2 threads) | per question | word error rate | load |
 |---|---|---|---|
-| tiny.en | 0.76 s | 2.9 % | 1.6 s |
-| **base.en** (default: usually more robust to real voices) | 1.28 s | 5.7 % | cached |
+| **tiny.en** (in use) | 0.76 s | 2.9 % | 1.6 s |
+| base.en | 1.28 s | 5.7 % | cached |
 | small.en | 5.0 s | 6.9 % | too slow |
 
+## Human voice (2026-12-30)
+One speaker (the author), 20 questions about the laboratory, at home, laptop microphone, first take of each.
+
+| STT model | keywords right | without an error | word error rate | median | longest |
+|---|---|---|---|---|---|
+| **tiny.en** (in use) | 19 of 20 | 18 of 20 | 2.6 % (3 of 114 words) | 0.70 s | 1.0 s |
+| base.en | 17 of 20 | 15 of 20 | 6.1 % (7 of 114 words) | 1.44 s | 1.76 s |
+
+Both models misheard "YOLO". Not tested: other speakers, laboratory noise, phone microphones, `small.en` with this voice,
+and whether the assistant's answers were right.
+
+## End to end (2026-10-26, with `base.en`)
 | End to end | Result |
 |---|---|
 | API: transcribe (opus) / answer (common questions) / speak 300 chars | p50 1.45 s / 0.21 s / 1.9 s |

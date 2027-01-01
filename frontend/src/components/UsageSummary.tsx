@@ -30,7 +30,7 @@ export default function UsageSummary({ heatmap, daysStrip, days }: {
       </div>
       <div>
         <div className="text-[13px] font-medium text-slate-200">Average hours booked per weekday</div>
-        <div className="text-[11.5px] text-slate-500 mb-3">last {days} days · longer bar = busier day</div>
+        <div className="text-[11.5px] text-slate-500 mb-3">last {days} days</div>
         {none ? <p className="text-[12.5px] text-slate-400">No bookings in this period yet.</p> : (
           <div className="space-y-1.5">
             {DAYS.map((d, i) => (

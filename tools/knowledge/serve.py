@@ -11,7 +11,10 @@ the LAN address. Every request needs the header X-KB-Key (tools/knowledge/config
 
   GET  /status                     index, embeddings, model, last jobs
   GET  /gpu-gate                   camera-first GPU decision for the assistants (gpu_gate.py)
-  POST /ask   {"question", "route"?}  NDJSON stream: meta, step, sources, token, done
+  GET  /gpu-gate/changes           its last changes of state (developers)
+  POST /vision-lease {"owner", "ttl"?}  a phone scan is running: the graphics card belongs to live vision for ttl seconds
+  POST /ask   {"question", "route"?}  NDJSON stream: meta, step, sources, token, done (command line, older portal)
+  POST /evidence {"question", "k"?}  passages for the portal's assistant: plain source names, no paths (evidence.py)
   POST /jobs/build | /jobs/health | /jobs/drift | /jobs/digest
                                    maintenance jobs; one at a time (409 while one runs)
 Nothing here writes outside the vault / private data folders, and nothing touches the
@@ -33,6 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import agent  # noqa: E402
+import evidence  # noqa: E402
 import gpu_gate  # noqa: E402
 import kb  # noqa: E402
 
@@ -59,7 +63,8 @@ def run_job(name: str) -> dict:
     py = sys.executable
     cmds = {"build": [[py, os.path.join(HERE, "history.py"), "import"], [py, os.path.join(HERE, "history.py"), "pages"],
                       [py, os.path.join(HERE, "kb.py"), "live-export"], [py, os.path.join(HERE, "kb.py"), "build"], [py, os.path.join(HERE, "graph.py"), "build"],
-                      [py, "-c", "import sys;sys.path.insert(0,r'%s');import kb;print(kb.build_embeddings(kb.load_config(),log=None))" % HERE]],
+                      [py, "-c", "import sys;sys.path.insert(0,r'%s');import kb;print(kb.build_embeddings(kb.load_config(),log=None))" % HERE],
+                      [py, os.path.join(HERE, "agent.py"), "--prepare"]],
             "health": [[py, os.path.join(HERE, "kb.py"), "health"]],
             "drift": [[py, os.path.join(HERE, "kb.py"), "live-export"], [py, os.path.join(HERE, "kb.py"), "drift"]],
             "digest": [[py, os.path.join(HERE, "digest.py")]]}
@@ -104,8 +109,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True, "service": "knowledge"})
         if not self._auth():
             return
-        if self.path == "/gpu-gate":       # the one camera-first GPU decision both assistants follow
+        if self.path.split("?")[0] == "/gpu-gate":       # the one camera-first GPU decision both assistants follow
+            if "processor=1" not in self.path:           # an assistant that is set to the processor only wants to know
+                gpu_gate.wanted()
             return self._json(200, gpu_gate.current(os.path.abspath(os.path.join(HERE, "..", ".."))))
+        if self.path == "/gpu-gate/changes":
+            return self._json(200, {"changes": gpu_gate.changes()})
         if self.path != "/status":
             return self._json(404, {"error": "not found"})
         cfg = kb.load_config()
@@ -124,6 +133,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": str(e)})
         if self.path == "/ask":
             return self._ask(body)
+        if self.path == "/vision-lease":       # "Scan the lab" sent a picture: live vision, like a camera
+            try:
+                gpu_gate.scan_started(str(body.get("owner") or "phone scan"), float(body.get("ttl") or gpu_gate.LEASE_S))
+            except (TypeError, ValueError):
+                return self._json(400, {"error": "ttl must be a number of seconds"})
+            return self._json(200, {"ok": True})
+        if self.path == "/evidence":           # passages for the portal's assistant: plain source names, no paths
+            try:
+                return self._json(200, evidence.answer(kb.load_config(), body))
+            except (OSError, ValueError, TypeError) as e:      # no index yet, or an unusable request
+                return self._json(503, {"error": f"no passages ({e.__class__.__name__})"})
         if self.path.startswith("/jobs/"):
             name = self.path.split("/")[-1]
             if name not in ("build", "health", "drift", "digest"):
@@ -226,6 +246,8 @@ def main():
     # embedding model 1.1 s). KB_WARMUP=1 brings the warm-up back.
     if os.environ.get("KB_WARMUP", "0") == "1":
         threading.Thread(target=warm_up, daemon=True).start()
+    cfg = kb.load_config()
+    gpu_gate.start(cfg["repo"], cfg)           # looks at the cameras every 3 s and frees the graphics card for them
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"Smart Lab knowledge service on http://127.0.0.1:{PORT} (this laptop only). Ctrl+C stops.")
     try:

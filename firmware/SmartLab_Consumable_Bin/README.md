@@ -1,7 +1,8 @@
 # Consumable bin node (Robotics Lab, System 3) — bring-up and calibration
 
-Firmware `SmartLab_Consumable_Bin.ino` — compiled, **not yet run on
-hardware**. Design: `docs/ROBOTICS_LAB_ARCHITECTURE.md` §J.
+Firmware `SmartLab_Consumable_Bin.ino`, version `bin-0.9.1`, on the board since
+30 December 2026: a glass that comes back is weighed against the empty platform just before. New in 0.9: calmer display, slow creep of the scale and real changes kept apart. New in 0.8: a renewed connection is no longer started twice. New in 0.7: when the Wi-Fi says "connected" but requests get no answer,
+the node renews the connection. Design: `docs/ROBOTICS_LAB_ARCHITECTURE.md` §J.
 
 ## Mechanics first
 
@@ -15,7 +16,7 @@ must not move.
 
 | Part | ESP32 |
 |---|---|
-| HX711 DT / SCK | GPIO25 / GPIO26 |
+| HX711 DT / SCK | GPIO32 / GPIO33 |
 | HX711 VCC | 3.3 V (or 5 V — then check DT level) |
 | LCD SDA / SCL | GPIO21 / GPIO22 |
 | LCD VCC | per the backpack: **measure** whether SDA/SCL are pulled up to 5 V before connecting; if so, a level shifter is needed |

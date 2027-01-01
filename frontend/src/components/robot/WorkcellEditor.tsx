@@ -45,7 +45,7 @@ function WorkcellEditor({ robotKey, cell, onChange, hits, selected, onSelect, po
     <div className="border-t border-ink-700/60 p-4 space-y-3 text-[12px]">
       <div className="flex flex-wrap items-center gap-2">
         <Box size={14} className="text-amber-300" /><span className="font-medium text-slate-200">Workcell (virtual)</span>
-        <span className="text-[10.5px] px-1.5 py-0.5 rounded border border-amber-400/40 text-amber-200">MANUAL · not verified</span>
+        <span className="text-[11.5px] px-1.5 py-0.5 rounded border border-amber-400/40 text-amber-200">MANUAL · not verified</span>
         <select className="input !py-0.5 !text-[12px] w-auto ml-auto" value=""
                 onChange={e => { const s = setups.find(x => x.name === e.target.value); if (s) { onChange(s.data); setName(s.name); setMsg(`Loaded "${s.name}"`) } }}>
           <option value="">Load setup…</option>{setups.map(s => <option key={s.name}>{s.name}</option>)}
@@ -95,7 +95,7 @@ function WorkcellEditor({ robotKey, cell, onChange, hits, selected, onSelect, po
           <button type="button" className="btn-ghost btn-sm" onClick={save}><Save size={12} /> Save setup</button>
         </> : <span className="text-[11px] text-slate-500">Only administrators can save setups.</span>}
         {msg && <span className="text-[11px] text-slate-400">{msg}</span>}
-        <span className="ml-auto text-[10.5px] text-slate-500">Planning aid - not a safety system. Metres; +x front, z up, floor = 0.</span>
+        <span className="ml-auto text-[11.5px] text-slate-500">Planning aid, not a safety system. Metres.</span>
       </div>
     </div>)
 }

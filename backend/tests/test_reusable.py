@@ -191,11 +191,13 @@ def test_return_learns_the_mass_then_flags_an_empty_return(client, db, alice, la
     arduino.status, arduino.holder_id = AssetStatus.CHECKED_OUT, alice.id
     db.commit()
     r = _return(client, device_headers, arduino.nfc_uid, 125.2, 125.4)
-    assert r["recorded"] and r["weight_check"] == "MISMATCH" and r["lcd2"] == "CHECK WEIGHT"
+    assert r["recorded"] is False and r["lcd1"] == "NOT PUT BACK"
+    db.expire_all()
+    a = db.get(Asset, arduino.id)
+    assert a.status == AssetStatus.CHECKED_OUT and a.holder_id == alice.id      # still out: it did not go in
     alert = db.query(Alert).one()
-    assert "ARDUINO-001" in alert.title and "may not be in the bin" in alert.detail
-    tx = db.query(AssetTransaction).filter_by(action="RETURN").order_by(AssetTransaction.id).all()[-1]
-    assert tx.weight_check == "MISMATCH" and tx.mass_delta_g == 0.2
+    assert "ARDUINO-001" in alert.title and "not put back" in alert.title
+    assert db.query(AssetTransaction).filter_by(action="RETURN").count() == 1    # only the real one
 
 
 def test_checkout_that_removes_two_items_is_flagged(client, db, alice, lab, bin_node,
@@ -301,9 +303,12 @@ def test_unexplained_weight_change_alerts_staff_with_an_item_guess(client, db, s
     arduino.bin_item, arduino.unit_mass_g = True, 35.3
     db.commit()
     r = client.post("/api/reusable/weight-change", headers=device_headers,
-                    json={"device_uid": "REUSE_BIN_1", "delta_g": -70.4, "mass_g": 35.5}).json()
-    assert r["alerted"] is True and "about 2 items" in r["guess"]
-    assert db.query(Alert).count() == 1
+                    json={"device_uid": "REUSE_BIN_1", "delta_g": -35.1, "mass_g": 0.4}).json()
+    assert r["alerted"] is True and "probably Arduino Uno" in r["guess"]
+    assert db.query(Alert).one().title == "Smart bin: Arduino Uno removed without a request"
+    r = client.post("/api/reusable/weight-change", headers=device_headers,      # there is only one: no made-up "2 items"
+                    json={"device_uid": "REUSE_BIN_1", "delta_g": -70.4, "mass_g": 0.4}).json()
+    assert r["alerted"] is True and "not" not in r["lcd1"] and "no item on the bin's list" in r["guess"]
     small = client.post("/api/reusable/weight-change", headers=device_headers,
                         json={"device_uid": "REUSE_BIN_1", "delta_g": 0.8}).json()
     assert small["alerted"] is False
@@ -595,6 +600,29 @@ def test_new_item_first_scan_adds_it_to_the_bin_and_learns_the_mass(client, db, 
     assert _scan(client, device_headers, "04E5E5E5E5E5E5")["action"] == "OPEN_FOR_RETURN"
 
 
+def test_new_item_that_is_not_put_in_is_not_added(client, db, lab, bin_node, device_headers):
+    """Scanned for the first time, but the lid closed over the same mass (review 30 Dec 2026): nothing is added, and the
+    next scan opens the lid to add it. An item the scale could not weigh is still added, without a mass."""
+    esp = Asset(asset_tag="ESP32-001", name="ESP32 1", lab_id=lab.id, nfc_uid="04E5E5E5E5E5E5", bin_item=True)
+    db.add(esp)
+    db.commit()
+
+    def lid(before, after):
+        assert _scan(client, device_headers, "04E5E5E5E5E5E5")["lcd2"] == "ADDING TO BIN"
+        return client.post("/api/reusable/complete", headers=device_headers, json={
+            "device_uid": "REUSE_BIN_1", "nfc_uid": "04E5E5E5E5E5E5", "lid_opened": True, "lid_closed": True,
+            "mass_before_g": before, "mass_after_g": after}).json()
+    for after in (100.0, 100.4):                          # nothing put in; only noise
+        r = lid(100.0, after)
+        assert r["recorded"] is False and r["lcd1"] == "NOT PUT IN", after
+    r = lid(100.0, 70.0)                                  # something else was taken out instead: the staff are told
+    assert r["recorded"] is False and r["lcd2"].startswith("-") and r["lcd2"].endswith("g TAKEN")
+    assert db.query(Alert).filter(Alert.title.like("%taken during a return scan%")).count() == 1
+    db.refresh(esp)
+    assert esp.unit_mass_g is None
+    assert lid(None, None)["recorded"] is True
+
+
 def test_reconcile_names_the_item_the_weight_says_is_missing(client, db, staff, lab, bin_node):
     for tag, name, m in (("BB-1", "Breadboard 1", 36.0), ("ESP-1", "ESP32 1", 7.6), ("BAT-1", "Battery 1", 30.0)):
         db.add(Asset(asset_tag=tag, name=name, lab_id=lab.id, bin_item=True, unit_mass_g=m))
@@ -622,7 +650,7 @@ def test_items_taken_out_by_hand_can_be_returned_by_scan(client, db, staff, lab,
     done = client.post("/api/reusable/complete", headers=device_headers, json={
         "device_uid": "REUSE_BIN_1", "nfc_uid": "04E1E1E1E1E1E1", "lid_opened": True, "lid_closed": True,
         "mass_before_g": 66.5, "mass_after_g": 75.2}).json()
-    assert done["recorded"] is True and done["lcd2"] == "RETURN RECORDED"
+    assert done["recorded"] is True and done["lcd2"].endswith("g IS BACK")
     # emptied completely: every recorded item counts as out
     client.post("/api/reusable/weight-change", headers=device_headers,
                 json={"device_uid": "REUSE_BIN_1", "delta_g": -75.2, "mass_g": 0.1})
@@ -691,7 +719,7 @@ def test_scan_of_an_item_already_inside_records_nothing_and_a_drop_alerts_staff(
     assert _scan(client, device_headers, "04BB0000000A01")["action"] == "OPEN_FOR_RETURN"
     assert cycle(44.8, 44.9)["lcd2"] == "ALREADY IN"                 # nothing went in: nothing recorded
     r = cycle(44.9, 36.1)                                             # the ESP32 came OUT during the scan
-    assert r["recorded"] is False and r["lcd2"] == "STAFF NOTIFIED"
+    assert r["recorded"] is False and r["lcd2"].startswith("-") and r["lcd2"].endswith("g TAKEN")
     a = db.query(Alert).filter(Alert.title.like("%taken during a return scan%")).one()
     assert "ESP32 1" in a.detail
 
@@ -784,7 +812,7 @@ def test_aud12_hand_taken_item_returned_does_not_close_a_different_kind_loan(cli
                 json={"device_uid": "REUSE_BIN_1", "delta_g": -8.8, "mass_g": 0.0})
     _scan(client, device_headers, esp.nfc_uid)
     r = _return(client, device_headers, esp.nfc_uid, 0.0, 8.8)
-    assert r["recorded"] is True and r["lcd2"] == "RETURN RECORDED"
+    assert r["recorded"] is True and r["lcd2"].endswith("g IS BACK")
     db.expire_all()
     assert db.get(Asset, bb.id).status == AssetStatus.CHECKED_OUT             # Alice's loan untouched
     assert db.get(Asset, esp.id).unit_mass_g == 8.8
@@ -806,3 +834,402 @@ def test_aud14_best_subset_prefers_the_closest_fit_and_uses_one_tolerance(db, la
     big = _mk(db, lab, "K-14", "Kit 1", 80.0, "04CC0000001401")
     assert best_subset([esp, mini, bat], 22.9) == [esp, mini]            # 22.8 fits; the battery (30.4) does not win
     assert best_subset([esp, mini, bat, big], 72.0) == [big]             # 10 % low on an 80 g item: inside 15 %
+
+
+# ------------------------------------------- the bin's own display (29 Dec 2026) ---
+def _three(db, lab):
+    esp = Asset(asset_tag="ESP-L", name="ESP32 1", lab_id=lab.id, bin_item=True, unit_mass_g=8.8, nfc_uid="04EE0000000E01")
+    b2 = Asset(asset_tag="BB-L2", name="Breadboard 2", lab_id=lab.id, bin_item=True, unit_mass_g=33.6, nfc_uid="04BB0000000E02")
+    b3 = Asset(asset_tag="BB-L3", name="Breadboard 3", lab_id=lab.id, bin_item=True, unit_mass_g=35.8, nfc_uid="04BB0000000E03")
+    db.add_all([esp, b2, b3])
+    db.commit()
+    return esp, b2, b3
+
+
+def test_display_and_request_say_so_when_more_was_taken_than_asked(client, db, alice, lab, bin_node, device_headers):
+    """Bench 29 Dec: one breadboard asked for, two taken (68.6 g). The records were right, the LCD said ENJOY!."""
+    esp, b2, b3 = _three(db, lab)
+    _inside(db, alice, lab)
+    cid = _take(client, db, alice, b3)
+    r = _done(client, device_headers, cid, 166.9, 98.3)
+    assert r["recorded"] is True and r["lcd1"] == "TOOK 2, ASKED 1" and r["lcd2"].endswith("g WRONG")
+    c = db.get(DeviceCommand, cid)
+    db.refresh(c)
+    assert c.status == "DONE" and "Not as requested" in c.message
+    assert "Breadboard 2" in c.message and "Breadboard 3" in c.message
+
+
+def test_display_says_other_item_when_a_different_one_was_taken(client, db, alice, lab, bin_node, device_headers):
+    esp, b2, b3 = _three(db, lab)
+    _inside(db, alice, lab)
+    r = _done(client, device_headers, _take(client, db, alice, esp), 78.2, 42.4)      # 35.8 g: breadboard 3
+    assert r["lcd1"] == "OTHER ITEM TAKEN" and r["lcd2"].endswith("g WRONG")
+
+
+def test_display_says_enjoy_only_for_exactly_what_was_asked(client, db, alice, lab, bin_node, device_headers):
+    esp, b2, b3 = _three(db, lab)
+    _inside(db, alice, lab)
+    r = _done(client, device_headers, _take(client, db, alice, b3), 78.2, 42.4)
+    assert r["lcd1"] == "Breadboard" and r["lcd2"].startswith("-") and r["lcd2"].endswith("g ENJOY!")
+    assert db.query(Alert).count() == 0
+
+
+def test_a_take_the_scale_could_not_weigh_is_not_called_fine(client, db, alice, staff, lab, bin_node, device_headers):
+    """Bench 29 Dec 18:55: the scale never settled, so nobody could know what was taken - and nobody was told."""
+    esp, b2, b3 = _three(db, lab)
+    _inside(db, alice, lab)
+    cid = _take(client, db, alice, esp)
+    r = _done(client, device_headers, cid, None, None)
+    assert r["recorded"] is True and r["weight_check"] == "NO_SCALE" and r["lcd2"] == "SCALE NOT READY"
+    c = db.get(DeviceCommand, cid)
+    db.refresh(c)
+    assert "not weighed" in c.message.lower()
+    assert db.query(Alert).filter(Alert.title.like("%not weighed%")).count() == 1
+    n = [x for x in db.query(Notification).filter_by(user_id=staff.id) if x.title == "ESP32 taken"]
+    assert n and "not weighed" in n[0].body.lower()
+
+
+# ------------------------------- the bench sequence of 29 Dec 2026, 20:02-20:05, with the scale's own numbers ---
+def _seven(db, lab):
+    rows = [("B1", "Breadboard 1", 36.1), ("B2", "Breadboard 2", 33.6), ("B3", "Breadboard 3", 35.8), ("E1", "ESP32 1", 8.8),
+            ("E2", "ESP32 2", 8.9), ("MINI", "Mini-Breadboard", 14.0), ("BAT", "Battery", 30.4)]
+    return {t: _mk(db, lab, "S-" + t, n, m, f"04AB000000{i:02X}77") for i, (t, n, m) in enumerate(rows)}
+
+
+def _out(db):
+    db.expire_all()
+    return {a.name for a in db.query(Asset).filter(Asset.status == AssetStatus.CHECKED_OUT)}
+
+
+def _bench(client, db, person, it, device_headers):
+    """What was really done: asked for an ESP32, took breadboards 2+3; scanned breadboard 3, put nothing in, took the
+    mini and an ESP32; ESP32 in, battery out; mini in; breadboard 3 scanned, both breadboards in; battery in."""
+    outs, lcd = [], []
+    r = _done(client, device_headers, _take(client, db, person, it["E2"]), 167.1, 98.4)
+    outs.append(_out(db)); lcd.append((r["lcd1"], r["lcd2"]))
+    for tag, before, after in (("B3", 98.2, 76.0), ("E1", 76.1, 54.5), ("MINI", 54.6, 68.4), ("B3", 68.3, 137.3), ("BAT", 137.2, 167.7)):
+        r = _return(client, device_headers, it[tag].nfc_uid, before, after)
+        outs.append(_out(db)); lcd.append((r["lcd1"], r["lcd2"]))
+    return outs, lcd
+
+
+def test_bench_sequence_with_a_correct_list(client, db, alice, lab, bin_node, device_headers):
+    it = _seven(db, lab)
+    _inside(db, alice, lab)
+    outs, lcd = _bench(client, db, alice, it, device_headers)
+    assert outs[0] == {"Breadboard 2", "Breadboard 3"} and lcd[0] == ("TOOK 2, ASKED 1", "-68.7 g WRONG")
+    assert outs[1] == {"Breadboard 2", "Breadboard 3", "ESP32 1", "Mini-Breadboard"}      # nothing went in, two came out
+    assert lcd[1] == ("NOT PUT BACK", "2 TAKEN -22.2 g")
+    assert outs[2] == {"Breadboard 2", "Breadboard 3", "Mini-Breadboard", "Battery"}      # ESP32 in, battery out
+    assert lcd[2] == ("NOT AS SCANNED", "1 TAKEN -21.6 g")
+    assert outs[3] == {"Breadboard 2", "Breadboard 3", "Battery"}
+    assert outs[4] == {"Battery"} and lcd[4][1] == "2 BACK +69.0 g"                          # both went in with one scan
+    assert outs[5] == set()
+    assert db.get(Asset, it["B3"].id).unit_mass_g == 35.8                                 # nothing learned from a guess
+
+
+def test_bench_sequence_with_the_wrong_list_names_nobody_falsely(client, db, alice, lab, bin_node, device_headers):
+    it = _seven(db, lab)
+    for t in ("MINI", "BAT"):                       # the list said they were out; the scale (167.1 g) says they were in
+        it[t].status, it[t].holder_id = AssetStatus.CHECKED_OUT, alice.id
+    db.commit()
+    _inside(db, alice, lab)
+    outs, lcd = _bench(client, db, alice, it, device_headers)
+    assert "Breadboard 1" not in set().union(*outs)                                       # never touched, never booked
+    assert "Breadboard 3" in outs[1] and lcd[1] == ("2 ITEMS", "-22.2 g TAKEN")
+    assert outs[5] == set()                                                               # and the list is right again
+
+
+def test_the_other_esp32_in_the_same_sequence(client, db, alice, lab, bin_node, device_headers):
+    """The two ESP32s weigh the same: the wrong one may be booked, scanning the real one must still close it."""
+    it = _seven(db, lab)
+    _inside(db, alice, lab)
+    for t in ("E1", "BAT"):
+        assert it[t].status == AssetStatus.AVAILABLE
+    _done(client, device_headers, _take(client, db, alice, it["E1"]), 167.6, 158.8)       # booked as ESP32 1
+    r = _return(client, device_headers, it["E2"].nfc_uid, 158.8, 137.3)                   # ESP32 2 in, battery out
+    assert _out(db) == {"Battery"} and r["lcd2"] == "1 TAKEN -21.5 g"
+
+
+def test_unexplained_weight_during_a_return_is_not_guessed(client, db, alice, staff, lab, bin_node, device_headers):
+    it = _seven(db, lab)
+    _inside(db, alice, lab)
+    _done(client, device_headers, _take(client, db, alice, it["B1"]), 167.6, 131.5)
+    r = _return(client, device_headers, it["B1"].nfc_uid, 131.5, 156.5)                   # +25 g: only the breadboard was out
+    assert r["recorded"] is False and r["lcd1"] == "NOT ON THE LIST"
+    assert _out(db) == {"Breadboard 1"}
+    assert db.query(Alert).filter(Alert.title.like("%check the bin%")).count() == 1
+
+
+def test_scan_of_an_item_listed_as_inside_with_two_items_going_in_names_both(client, db, staff, lab, bin_node,
+                                                                                       device_headers):
+    it = _seven(db, lab)
+    r = _return(client, device_headers, it["B3"].nfc_uid, 98.2, 167.6)                    # list says all inside; +69.4 g
+    # Owner, 30 Dec 2026: the bin weighed two breadboards less than the list, so both had been taken by hand and are back.
+    assert r["recorded"] is True and r["lcd1"] == "2 x Breadboard" and r["lcd2"] == "2 ADDED +69.4 g"
+    r = _return(client, device_headers, it["B3"].nfc_uid, 167.6, 237.0)                   # nothing was missing: this fits no list
+    assert r["recorded"] is False and r["lcd1"] == "NOT ON THE LIST"
+
+
+# ------------------- a battery (30.4 g) and a breadboard (33.6 g) are within 15 %: bench 29 Dec 2026, 20:27 ---
+def test_a_breadboard_taken_instead_of_the_battery_is_not_called_fine(client, db, alice, lab, bin_node, device_headers):
+    """Battery asked for, 33.2 g came out: that is a breadboard. The 15 % rule accepted it and the LCD said ENJOY!."""
+    it = _seven(db, lab)
+    _inside(db, alice, lab)
+    r = _done(client, device_headers, _take(client, db, alice, it["BAT"]), 167.6, 134.4)
+    assert r["lcd1"] == "OTHER ITEM TAKEN" and r["lcd2"].endswith("g WRONG")
+    assert _out(db) == {"Breadboard 2"}
+    assert db.get(Asset, it["BAT"].id).unit_mass_g == 30.4                                # nothing learned from it
+
+
+def test_the_battery_taken_instead_of_a_breadboard_is_not_called_fine(client, db, alice, lab, bin_node, device_headers):
+    it = _seven(db, lab)
+    _inside(db, alice, lab)
+    r = _done(client, device_headers, _take(client, db, alice, it["B2"]), 167.6, 137.4)   # 30.2 g
+    assert r["lcd1"] == "OTHER ITEM TAKEN" and r["lcd2"].endswith("g WRONG")
+    assert _out(db) == {"Battery"}
+
+
+@pytest.mark.parametrize("asked,after,out", [("BAT", 136.7, "Battery"),                  # 30.9 g: the battery itself
+                                             ("B2", 131.8, "Breadboard 2")])             # 35.8 g: another breadboard, same kind
+def test_a_normal_take_near_another_items_mass_stays_fine(client, db, alice, lab, bin_node, device_headers, asked, after, out):
+    it = _seven(db, lab)
+    _inside(db, alice, lab)
+    r = _done(client, device_headers, _take(client, db, alice, it[asked]), 167.6, after)
+    assert r["lcd2"].endswith("g ENJOY!") and _out(db) == {out}
+
+
+def test_battery_scanned_but_a_breadboard_put_in_asks_for_a_check(client, db, alice, staff, lab, bin_node, device_headers):
+    it = _seven(db, lab)
+    for t in ("B2", "BAT"):
+        it[t].status, it[t].holder_id = AssetStatus.CHECKED_OUT, alice.id
+    db.commit()
+    _inside(db, alice, lab)
+    r = _return(client, device_headers, it["BAT"].nfc_uid, 103.6, 137.0)                  # +33.4 g
+    assert r["recorded"] is False and (r["lcd1"], r["lcd2"]) == ("Breadboard 2", "+33.4 g PUT IN")
+    assert _out(db) == {"Breadboard 2", "Battery"}
+    r = _return(client, device_headers, it["BAT"].nfc_uid, 103.6, 134.1)                  # +30.5 g: the battery
+    assert r["recorded"] is True and _out(db) == {"Breadboard 2"}
+
+
+# ------------------- review of 30 Dec 2026: another number of items, and a heavier item than the one scanned ---
+def test_two_other_items_with_about_the_same_mass_are_not_called_fine(client, db, alice, lab, bin_node, device_headers):
+    """One item of 60 g asked for, two of 33.6 g taken: 67.2 g is within 15 % of 60 g."""
+    cam = _mk(db, lab, "S-CAM", "Camera", 60.0, "04AC0000000177")
+    for n in (1, 2):
+        _mk(db, lab, f"S-T{n}", f"Tester {n}", 33.6, f"04AC000000{n:02}88")
+    _inside(db, alice, lab)
+    r = _done(client, device_headers, _take(client, db, alice, cam), 127.2, 60.0)
+    assert r["lcd1"] == "TOOK 2, ASKED 1" and r["lcd2"].endswith("g WRONG")
+    assert _out(db) == {"Tester 1", "Tester 2"}
+
+
+def test_another_item_of_the_same_kind_is_fine_although_two_small_ones_would_fit_as_well(client, db, alice, lab, bin_node,
+                                                                                            device_headers):
+    it = _seven(db, lab)                                              # breadboard 1: 36.1 g, breadboard 2: 33.6 g
+    _mk(db, lab, "S-X", "Sensor", 19.6, "04AC0000000399")             # with the mini breadboard exactly 33.6 g
+    _inside(db, alice, lab)
+    r = _done(client, device_headers, _take(client, db, alice, it["B1"]), 187.2, 153.6)
+    assert r["lcd2"].endswith("g ENJOY!") and _out(db) == {"Breadboard 1"}
+
+
+def test_a_heavier_item_than_the_scanned_one_does_not_close_the_loan(client, db, alice, staff, lab, bin_node, device_headers):
+    """An ESP32 is out and scanned, but something of 33.6 g goes in: that is not the ESP32."""
+    it = _seven(db, lab)
+    it["E1"].status, it["E1"].holder_id = AssetStatus.CHECKED_OUT, alice.id
+    db.commit()
+    _inside(db, alice, lab)
+    r = _return(client, device_headers, it["E1"].nfc_uid, 158.8, 192.4)
+    assert r["recorded"] is False and r["lcd1"] == "NOT ON THE LIST"
+    assert _out(db) == {"ESP32 1"}
+    r = _return(client, device_headers, it["E1"].nfc_uid, 158.8, 167.6)                   # the ESP32 itself
+    assert r["recorded"] is True and _out(db) == set()
+
+
+def test_a_heavier_item_does_not_close_the_loan_of_an_equal_item_either(client, db, alice, lab, bin_node, device_headers):
+    """ESP32 1 is out, the tag of ESP32 2 is scanned and 33.6 g go in: the open loan must stay open."""
+    it = _seven(db, lab)
+    it["E1"].status, it["E1"].holder_id = AssetStatus.CHECKED_OUT, alice.id
+    db.commit()
+    _inside(db, alice, lab)
+    r = _return(client, device_headers, it["E2"].nfc_uid, 158.8, 192.4)
+    assert r["recorded"] is False and _out(db) == {"ESP32 1"}
+
+
+# ---------------------------------------------------------------- repeated results (bin 0.10.6, 2026-12-30)
+def test_a_repeated_checkout_result_counts_once_and_gets_the_same_answer(client, db, alice, staff, lab, bin_node, arduino,
+                                                                         device_headers):
+    """Crowded network: the portal booked the take but its answer was lost, so the bin sends the result again."""
+    _inside(db, alice, lab)
+    cid = _take(client, db, alice, arduino)
+    body = {"device_uid": "REUSE_BIN_1", "command_id": cid, "lid_opened": True, "lid_closed": True,
+            "mass_before_g": 500.0, "mass_after_g": 475.0, "cycle_id": "a1b2"}
+    first = client.post("/api/reusable/checkout-complete", headers=device_headers, json=body).json()
+    again = client.post("/api/reusable/checkout-complete", headers=device_headers, json=body).json()
+    assert first["recorded"] is True and again == first            # before: "REQUEST EXPIRED" on the bin's display
+    db.expire_all()
+    assert db.query(AssetTransaction).filter(AssetTransaction.asset_id == arduino.id).count() == 1
+
+
+def test_a_repeated_return_result_counts_once(client, db, alice, staff, lab, bin_node, arduino, device_headers):
+    """Without the guard the repeat was written down as 'had been taken out by hand and is back'."""
+    from app.models import AuditLog
+    arduino.unit_mass_g = 25.0
+    db.commit()
+    _inside(db, alice, lab)
+    _done(client, device_headers, _take(client, db, alice, arduino), 500.0, 475.0)
+    body = {"device_uid": "REUSE_BIN_1", "nfc_uid": arduino.nfc_uid, "lid_opened": True, "lid_closed": True,
+            "mass_before_g": 475.0, "mass_after_g": 500.0, "cycle_id": "c3d4"}
+    first = client.post("/api/reusable/complete", headers=device_headers, json=body).json()
+    again = client.post("/api/reusable/complete", headers=device_headers, json=body).json()
+    assert first["recorded"] is True and again == first
+    db.expire_all()
+    assert db.query(AuditLog).filter(AuditLog.action == "BIN_ITEM_RECOVERED").count() == 0
+    # a later cycle with the same weights but its own number is a new one, not a repeat
+    client.post("/api/reusable/complete", headers=device_headers, json={**body, "cycle_id": "e5f6"})
+    db.expire_all()
+    assert db.query(AuditLog).filter(AuditLog.action == "BIN_ITEM_RECOVERED").count() == 1
+
+
+def test_a_refused_repeat_with_another_devices_key_does_not_see_the_answer(client, db, alice, lab, bin_node, arduino,
+                                                                           device_headers):
+    _inside(db, alice, lab)
+    cid = _take(client, db, alice, arduino)
+    body = {"device_uid": "REUSE_BIN_1", "command_id": cid, "lid_opened": True, "lid_closed": True,
+            "mass_before_g": 500.0, "mass_after_g": 475.0, "cycle_id": "a7b8"}
+    client.post("/api/reusable/checkout-complete", headers=device_headers, json=body)
+    assert client.post("/api/reusable/checkout-complete", json=body).status_code in (401, 403, 422)
+
+
+# ------------------------------------------------------------- a zero that wandered (bench 30 Dec 2026, 14:13) ---
+def _all_but_the_small_ones_out(db, it, person):
+    for k in ("B1", "B2", "B3", "BAT"):
+        it[k].status, it[k].holder_id = AssetStatus.CHECKED_OUT, person.id
+    db.commit()
+
+
+def test_a_wandered_zero_does_not_hide_who_was_taken(client, db, alice, lab, bin_node, device_headers):
+    """Breadboard 2 was scanned, not put in, and the three small items were taken. The list said 31.6 g, the scale 36.4 g:
+    an error of the zero, because no item weighs 4.8 g. The portal had only said "check the bin"."""
+    it = _seven(db, lab)
+    _inside(db, alice, lab)
+    _all_but_the_small_ones_out(db, it, alice)
+    small = sum(it[k].unit_mass_g for k in ("E1", "E2", "MINI"))
+    r = _return(client, device_headers, it["B2"].nfc_uid, small + 4.8, 5.6)
+    assert (r["recorded"], r["lcd1"], r["lcd2"]) == (False, "NOT PUT BACK", "3 TAKEN -30.9 g")
+    assert _out(db) == {"Breadboard 1", "Breadboard 2", "Breadboard 3", "Battery", "ESP32 1", "ESP32 2", "Mini-Breadboard"}
+    told = " ".join(n.title + " " + (n.body or "") for n in db.query(Notification).filter(Notification.user_id == alice.id))
+    assert "Not returned: Breadboard 2" in told and all(x in told for x in ("ESP32 1", "ESP32 2", "Mini-Breadboard"))
+
+
+def test_a_gap_that_an_item_or_an_exchange_explains_is_no_zero_error(db, lab):
+    from app.api.routes.reusable import explain_scan, zero_error
+    it = _seven(db, lab)
+    small = [it["E1"], it["E2"], it["MINI"]]
+    total = sum(a.unit_mass_g for a in small)
+    big = [it["B1"], it["B3"], it["BAT"]]
+    assert round(zero_error(small, big, total + 4.8), 1) == 4.8 and round(zero_error(small, big, total - 4.8), 1) == -4.8
+    assert round(zero_error(small, big, total + 1.0), 1) == 1.0
+    assert zero_error(small, big, total + 12.0) is None                                 # too much for a zero
+    assert zero_error(big, [it["E1"]], sum(a.unit_mass_g for a in big) + it["E1"].unit_mass_g - 1) is None  # an ESP32 listed as out is inside
+    assert zero_error(small, big, total - it["E1"].unit_mass_g + 1) is None             # an ESP32 listed as inside is out
+    light, heavy = sorted([it["BAT"], it["B1"]], key=lambda a: a.unit_mass_g)
+    if heavy.unit_mass_g - light.unit_mass_g > 3:                                      # the list has the battery, the bin the breadboard
+        assert zero_error([light, it["MINI"]], [heavy], heavy.unit_mass_g + it["MINI"].unit_mass_g) is None
+    new = Asset(asset_tag="NEW-1", name="New", lab_id=lab.id, bin_item=True)
+    assert zero_error([*small, new], big, total + 4.8) is None and zero_error(small, [new], total + 4.8) is None  # unknown mass
+    assert explain_scan(it["B2"], small, [], -30.8, total + 12.0, big)[0] == "UNCLEAR"  # a really wrong list still names nobody
+
+
+def test_the_page_calls_a_small_gap_a_zero_error_and_not_an_added_item(client, db, staff, lab, bin_node):
+    it = _seven(db, lab)
+    total = sum(a.unit_mass_g for a in it.values())
+    h = auth_headers(client, staff.email)
+    for off, zero, extra in ((5.1, 5.1, 5.1), (0.4, None, None), (30.0, None, 30.0)):
+        bin_node.component_state = {**bin_node.component_state, "weight_g": round(total + off, 1)}
+        db.commit()
+        r = client.get(f"/api/reusable/reconcile?lab_id={lab.id}", headers=h).json()
+        assert (r["zero_off_g"], r["extra_g"]) == (zero, extra), (off, r)
+
+
+# -------------------------------- every message says what really happened (owner, 30 Dec 2026) ---
+def _mine(db, person):
+    return [(n.title, n.body or "") for n in db.query(Notification).filter(Notification.user_id == person.id).order_by(Notification.id)]
+
+
+def test_fewer_items_than_asked_is_not_called_fine(client, db, staff, alice, lab, bin_node, device_headers):
+    it = _seven(db, lab)
+    r = client.post("/api/reusable/staff-checkout", headers=auth_headers(client, staff.email),
+                    json={"asset_ids": [it["E1"].id, it["MINI"].id, it["B1"].id], "user_id": alice.id})
+    r = _done(client, device_headers, r.json()["id"], 167.6, 117.5)                       # mini + breadboard 1, no ESP32
+    assert (r["lcd1"], r["lcd2"]) == ("TOOK 2, ASKED 3", "-50.1 g WRONG")
+    assert any("3 were asked for" in body for _, body in _mine(db, alice))
+
+
+def test_a_wrong_item_gives_one_message_and_not_two(client, db, alice, staff, lab, bin_node, device_headers):
+    it = _seven(db, lab)
+    _inside(db, alice, lab)
+    _done(client, device_headers, _take(client, db, alice, it["E1"]), 167.6, 137.2)       # the battery instead
+    assert [t for t, _ in _mine(db, alice)] == ["Recorded: Battery"]
+    assert [t for t, _ in _mine(db, staff)] == ["Smart bin: other item taken than requested"]
+
+
+def test_an_unclear_return_names_what_fits_and_tells_the_borrower(client, db, alice, staff, lab, bin_node, device_headers):
+    it = _seven(db, lab)
+    _inside(db, alice, lab)
+    it["B1"].status, it["B1"].holder_id = AssetStatus.CHECKED_OUT, alice.id
+    db.commit()
+    r = _return(client, device_headers, it["B1"].nfc_uid, 100.0, 69.6)                    # list 131.5 g, scale 100 g; -30.4 g
+    assert (r["recorded"], r["lcd1"]) == (False, "Battery") and _out(db) == {"Breadboard 1"}
+    assert "probably Battery out" in _mine(db, staff)[-1][1]
+    title, body = _mine(db, alice)[-1]
+    assert title == "Not returned: Breadboard 1" and "still recorded as taken by you" in body
+
+
+def test_the_display_shows_the_items_name_after_a_return(client, db, alice, lab, bin_node, device_headers):
+    it = _seven(db, lab)
+    it["B2"].status, it["B2"].holder_id = AssetStatus.CHECKED_OUT, alice.id
+    db.commit()
+    r = _return(client, device_headers, it["B2"].nfc_uid, 134.0, 167.6)
+    assert (r["lcd1"], r["lcd2"]) == ("Breadboard 2", "+33.6 g IS BACK")
+
+
+def test_names_by_weight_only_when_one_kind_fits(db, lab):
+    from app.api.routes.reusable import names_by_weight
+    it = _seven(db, lab)
+    all_ = list(it.values())
+    assert names_by_weight(all_, 30.4) == "Battery" and names_by_weight(all_, 8.8) == "ESP32 1"
+    assert names_by_weight([it["E1"], it["E2"], it["MINI"]], 31.7) == "ESP32 1, ESP32 2, Mini-Breadboard"
+    assert names_by_weight(all_, 25.0) == "" and names_by_weight([], 30.0) == ""
+
+
+def test_every_in_and_out_says_the_weight_difference(client, db, staff, alice, lab, bin_node, device_headers):
+    """Owner, 30 Dec 2026: the display and the portal show the grams at every take, return and unasked change."""
+    from app.api.routes.reusable import change_g
+    assert [change_g(g) for g in (33.44, -134.9, 0.02, -0.3)] == ["+33.4 g", "-134.9 g", "+0.0 g", "-0.3 g"]
+    it = _seven(db, lab)
+    _inside(db, alice, lab)
+    h = auth_headers(client, staff.email)
+
+    def page():
+        return client.get(f"/api/reusable/reconcile?lab_id={lab.id}", headers=h).json()["last_change"]
+    r = _done(client, device_headers, _take(client, db, alice, it["B1"]), 167.6, 131.5)
+    assert r["lcd2"] == "-36.1 g ENJOY!" and "-36.1 g" in _mine(db, alice)[-1][1] and "-36.1 g" in _mine(db, staff)[-1][1]
+    assert (page()["grams"], page()["text"]) == (-36.1, "Breadboard 1 taken")
+    r = _return(client, device_headers, it["B1"].nfc_uid, 131.5, 167.6)
+    assert r["lcd2"] == "+36.1 g IS BACK" and "+36.1 g" in _mine(db, alice)[-1][1] and "+36.1 g" in _mine(db, staff)[-1][1]
+    assert (page()["grams"], page()["text"]) == (36.1, "Breadboard 1 returned")
+    client.post("/api/reusable/weight-change", headers=device_headers, json={"device_uid": "REUSE_BIN_1", "delta_g": -30.5, "mass_g": 137.1})
+    assert (page()["grams"], page()["text"]) == (-30.5, "Battery removed without a request")
+    assert all(len(x) <= 16 for x in ("TOOK 10, ASKED 1", "-134.9 g ENJOY!", "+134.9 g IS BACK", "3 TAKEN -134.9 g"[:16], "-134.9 g: STAFF"))
+
+
+def test_different_items_taken_as_asked_give_no_false_weight_alert(client, db, staff, alice, lab, bin_node, device_headers):
+    """The average of an ESP32 and a breadboard fits neither: that was called a mismatch although the take was right."""
+    it = _seven(db, lab)
+    r = client.post("/api/reusable/staff-checkout", headers=auth_headers(client, staff.email),
+                    json={"asset_ids": [it["E1"].id, it["B1"].id], "user_id": alice.id})
+    r = _done(client, device_headers, r.json()["id"], 167.6, 122.7)                       # 8.8 + 36.1 g, exactly as asked
+    assert (r["weight_check"], r["lcd2"]) == ("MATCH", "-44.9 g ENJOY!") and _out(db) == {"ESP32 1", "Breadboard 1"}
+    assert db.query(Alert).count() == 0
+    assert {t.mass_delta_g for t in db.query(AssetTransaction)} == {-8.8, -36.1}

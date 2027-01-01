@@ -52,8 +52,11 @@ def test_priorities_work_without_ai(client, staff, monkeypatch):
     h = auth_headers(client, staff.email)
     assert client.get("/api/ai/status", headers=h).json()["configured"] is False
     assert client.get("/api/ai/maintenance-priorities", headers=h).status_code == 200
-    r = client.post("/api/ai/ask", headers=h, json={"question": "how busy?"})
-    assert r.status_code == 503
+    r = client.post("/api/ai/ask", headers=h, json={"question": "how busy?"})      # from the records, no model needed
+    assert r.status_code == 200 and r.json()["instant"] and "Nothing was recorded in the last 7 days" in r.json()["answer"]
+    r = client.post("/api/ai/ask", headers=h, json={"question": "write me a poem about robots"})
+    assert r.status_code == 200 and r.json()["route"] == "CANNOT_CONFIRM"
+    assert client.post("/api/ai/summaries/weekly", headers=h).status_code == 503   # this one is written by the model
 
 
 def test_students_cannot_use_ai(client, alice):
@@ -82,10 +85,11 @@ def test_ask_endpoint_limits_and_audits(client, db, staff, monkeypatch):
     monkeypatch.setattr(ai, "_ask_ollama", lambda *a: {"answer": "a", "tools_used": [], "model": "m"})
     h = auth_headers(client, staff.email)
     for _ in range(2):
-        assert client.post("/api/ai/ask", headers=h,
-                           json={"question": "how busy?"}).status_code == 200
-    assert client.post("/api/ai/ask", headers=h,
-                       json={"question": "again?"}).status_code == 429
+        assert client.post("/api/ai/summaries/weekly", headers=h).status_code == 200
+    assert client.post("/api/ai/summaries/weekly", headers=h).status_code == 429
+    assert db.query(AuditLog).filter_by(action="AI_QUESTION").count() == 2
+    # 2026-12-29: answers from the records cost no model time, so they do not count and are never refused
+    assert client.post("/api/ai/ask", headers=h, json={"question": "how busy?"}).status_code == 200
     assert db.query(AuditLog).filter_by(action="AI_QUESTION").count() == 2
 
 

@@ -65,7 +65,7 @@ export default function SafetyStates({ labId }: { labId: number }) {
             <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-[0.12em] text-slate-400">
               <Icon size={13} />{label}</div>
             <div className={`mt-0.5 text-[14px] font-semibold ${on && hazard ? 'animate-pulse' : ''}`}>{value}</div>
-            {m.at && <div className="text-[10.5px] text-slate-500">{relative(m.at)}</div>}
+            {m.at && <div className="text-[11.5px] text-slate-500">{relative(m.at)}</div>}
           </div>
         )
       })}

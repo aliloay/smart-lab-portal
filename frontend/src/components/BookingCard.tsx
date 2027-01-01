@@ -99,7 +99,7 @@ function Fact({ icon, label, value, tone, extra }: {
 }) {
   return (
     <div className="well px-2.5 py-2">
-      <div className="flex items-center gap-1.5 text-[10.5px] uppercase tracking-wide text-slate-400">
+      <div className="flex items-center gap-1.5 text-[11.5px] uppercase tracking-wide text-slate-400">
         {icon}{label}</div>
       <div className={`mt-0.5 tnum ${tone === 'ok' ? 'text-ok-soft' : 'text-slate-100'}`}>
         {tone === 'ok' && <Dot tone="ok" className="mr-1.5 !w-1.5 !h-1.5" />}{value}

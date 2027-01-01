@@ -37,7 +37,7 @@ try {
     await p.click('button:has-text("Start camera")')
     await p.waitForSelector(`text=${NAME}`, { timeout: 15000 })
     const cardMs = Date.now() - t0
-    const decoder = await p.textContent('text=/Markers: /').catch(() => '')
+    const decoder = await p.evaluate(() => window.smartlabScan?.().decoder ?? null)      // administrators only
     if (i === 0 && process.env.SHOT) { await p.waitForTimeout(600); await p.screenshot({ path: process.env.SHOT, fullPage: true }) }
     await p.click('button:has-text("Stop")')
     const tStop = Date.now()

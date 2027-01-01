@@ -173,6 +173,8 @@ services:
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
       SEED_STAFF_PASSWORD: ${SEED_STAFF_PASSWORD:-}
       SEED_STUDENT_PASSWORD: ${SEED_STUDENT_PASSWORD:-}
+      # Old start passwords the briefing warns about (JSON, local .env only). Empty = not checked.
+      PUBLISHED_DEFAULT_PASSWORDS: ${PUBLISHED_DEFAULT_PASSWORDS:-}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       # Face enrollment from the portal: the door camera on the lab Wi-Fi and
       # the face server running on this laptop (outside Docker).
@@ -199,6 +201,10 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b}
       # Smaller student model, loaded next to the staff one (empty = share it).
       OLLAMA_STUDENT_MODEL: ${OLLAMA_STUDENT_MODEL:-qwen2.5:1.5b}
+      # Model that may write an answer when there is no record and no checked answer; off = say so honestly (measured 30 Dec 2026).
+      AI_WRITER_MODEL: ${AI_WRITER_MODEL-off}
+      # Compares a question with the checked answers by meaning; always on the processor. Empty = words only.
+      AI_EMBED_MODEL: ${AI_EMBED_MODEL-nomic-embed-text}
       OLLAMA_CPU_ONLY: ${OLLAMA_CPU_ONLY:-false}
       OLLAMA_GPU_POLICY: ${OLLAMA_GPU_POLICY:-gpu}
       # CPU threads one AI answer may use (2026-10-18): Ollama runs above normal priority with every

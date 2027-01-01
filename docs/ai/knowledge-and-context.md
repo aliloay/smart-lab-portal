@@ -7,4 +7,4 @@
 | Obsidian vault + repository files | Knowledge agent | Hybrid BM25 + embedding search, graph neighbours, numbered sources ([ai-context-integration.md](../knowledge/ai-context-integration.md)) |
 | Device records for the target in view | Scan the lab | The record of the scanned marker's key |
 
-The portal assistants never read the Obsidian vault directly; staff reach it through "Ask the project". Context is kept short because small local models have small context windows.
+The assistant asks the knowledge service for passages only when no record and no checked answer fits, and only for staff. Context is kept short because small local models have small context windows: at most six passages and 2,300 characters.

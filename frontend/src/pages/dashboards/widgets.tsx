@@ -172,7 +172,7 @@ export function MaintenanceQueue({ title = 'Maintenance queue', stats = false }:
           {tiles.map(([k, v, c, to]) => (
             <Link key={k} to={to} className="well py-2.5 text-center hover:border-ink-500 transition-colors">
               <div className={`font-display text-xl tnum ${c}`}>{v ?? '–'}</div>
-              <div className="text-[10.5px] text-slate-400 mt-0.5">{k}</div>
+              <div className="text-[11.5px] text-slate-400 mt-0.5">{k}</div>
             </Link>
           ))}
         </div>
@@ -186,7 +186,7 @@ export function MaintenanceQueue({ title = 'Maintenance queue', stats = false }:
               ['Most reported item', summary.by_asset[0] ? `${summary.by_asset[0].label} · ${summary.by_asset[0].count}` : '—'],
             ].map(([k, v]) => (
               <div key={k} className="well px-3 py-2 min-w-0">
-                <div className="text-slate-400 text-[10.5px] uppercase tracking-wide">{k}</div>
+                <div className="text-slate-400 text-[11.5px] uppercase tracking-wide">{k}</div>
                 <div className="text-slate-100 truncate" title={v}>{v}</div>
               </div>
             ))}

@@ -18,8 +18,10 @@ A person in a box makes it **in use** and pauses the comparison. Staff press
 **Accept** when an item was moved on purpose, and the camera relearns it.
 Each event is sent once per incident, with a snapshot.
 
-Nothing is recorded except event snapshots (deleted 30 days after staff
-checked them). The stream is never open on the network: the service listens
+By itself the service keeps only event snapshots. An administrator can start a
+video recording, which stays on this laptop. Nothing is deleted automatically
+(a routine that removes the snapshots of checked events after 30 days exists in
+the backend but is not scheduled). The stream is never open on the network: the service listens
 on this laptop only (127.0.0.1; `--host 0.0.0.0` only if the portal runs on
 another computer) and the portal fetches each frame from it with the device key. It never actuates
 anything: a camera can be wrong, and staff decide.

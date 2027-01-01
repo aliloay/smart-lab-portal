@@ -15,7 +15,7 @@ from app.core.config import settings
 from app.models import AuditLog, Device, DeviceType, LabEmergency, Notification
 from tests.conftest import auth_headers
 
-PW = "removed-pass-0"
+PW = "only-for-this-test"
 
 
 @pytest.fixture(autouse=True)

@@ -93,12 +93,12 @@ Detection, identity and presence are separate steps; see [tracking-and-presence.
 | Vision | YOLO26s person detection, tracking, identity evidence, equipment zones | `tools/security_vision/` |
 | Robots | UR5e RTDE and FANUC read-only collectors, twin | `tools/robot_monitor/`, `tools/ur5e_collector/`, `frontend/src/components/robot/` |
 | PCs | PC agent, screen wall, screen sharing, exam mode | `tools/pc_agent/`, `frontend/src/components/ScreenShare.tsx` |
-| Backend | 329 API operations, rules, alerts, sessions, reports | `backend/app/` |
-| Data | PostgreSQL 16, 42 tables, nightly backups | `backend/app/models/`, `backend/alembic/` |
+| Backend | About 360 API operations, rules, alerts, sessions, reports | `backend/app/` |
+| Data | PostgreSQL 16, 43 tables, nightly backups | `backend/app/models/`, `backend/alembic/` |
 | Portal | React 18 + Vite 6 + Tailwind 3.4 | `frontend/src/` |
 | AI | Lab assistant (Ollama), knowledge agent | `backend/app/services/ai.py`, `agent.py`, `tools/knowledge/` |
 | Knowledge | Obsidian vault built from the repository | `tools/knowledge/kb.py`, `docs/knowledge/obsidian/vault/` |
-| Automation | 23 n8n workflows; the backend decides, n8n schedules and notifies | `automation/n8n/` |
+| Automation | 27 n8n workflow exports; the backend decides, n8n schedules and notifies | `automation/n8n/` |
 | AR | Phone "Scan the lab": QR markers decoded on the phone, live records pinned | `frontend/src/pages/Scan.tsx`, `routes/scan.py` |
 
 More detail: [network](../deployment/local-network-and-offline.md), [hardware](../hardware/), [software](../software/), [AI](../ai/), [automation](../automation/n8n-overview.md).

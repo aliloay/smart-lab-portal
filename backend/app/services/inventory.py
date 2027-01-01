@@ -54,12 +54,35 @@ LIVE: dict[int, tuple[float, int, float]] = {}            # bin id -> (raw mass,
 LIVE_FRESH_S = 10.0
 
 
+# What the display and the page say instead of a count (owner 2026-12-30: "it says 0 resistors" with 30 in the container).
+
+
+def odd_weight(b: InventoryBin, mass: Optional[float]) -> Optional[str]:
+    """CONTAINER_OFF: about nothing on the scale. TOO_LIGHT: something is on it, but less than the empty container weighs,
+    so the scale is wrong or it is another container. None: the weight can be a count."""
+    if mass is None or not lifted(b, mass):
+        return None
+    return "CONTAINER_OFF" if mass < 0.5 * b.tare_g else "TOO_LIGHT"
+
+
+def display(b: InventoryBin, mass: float) -> Optional[tuple[str, str]]:
+    """Two lines of 16 characters for the bin's display, or None for its normal weight and count."""
+    odd = odd_weight(b, mass)
+    if odd == "CONTAINER_OFF":
+        return "SCALE IS EMPTY", f"{mass if abs(mass) >= 0.05 else 0.0:.1f} g"
+    if odd == "TOO_LIGHT":
+        return "WEIGHT TOO LOW", f"{mass:.1f} g CHECK"
+    return None
+
+
 def live_count(b: InventoryBin) -> Optional[dict]:
     v = LIVE.get(b.id)
     if v is None or time.time() - v[2] > LIVE_FRESH_S:
         return None
     booked = qty_estimate(b, b.last_mass_g)
-    return {"qty_live": v[1], "settled": booked is not None and v[1] == booked}
+    odd = odd_weight(b, v[0])
+    return {"qty_live": v[1], "settled": booked is not None and v[1] == booked, "odd_weight": odd,
+            "live_mass_g": round(v[0], 1)}
 
 
 def qty_estimate(b: InventoryBin, mass: Optional[float]) -> Optional[int]:
@@ -141,6 +164,12 @@ def lifted(b: InventoryBin, mass: float) -> bool:
 # settling) is never booked. Measured 2026-10-13 (10k resistors, 1 kg cell):
 # zero drift up to ~0.4 pc, removed by ZERO_FROM_LIFT; the rest stays < 0.3 pc.
 CLEAN_PC = 0.3
+# Single pieces differ a little from the mean piece, and the difference adds up: ten screws measured 5.4 g = 10.3 mean
+# screws (bench 2026-12-29), 0.3 pieces off for ten. A change of n pieces may therefore sit PIECE_SPREAD further from a
+# whole number for each piece after the first - but only when STEADY_N readings in a row agree, so that a container that
+# is still settling is not booked. Changes of one or two pieces keep the strict rule.
+PIECE_SPREAD = 0.03
+STEADY_N = 4
 # While the container is lifted the platform is empty: that reading is a fresh
 # zero. Used for the next readings when it is this close to 0 (else ignored).
 ZERO_MAX_G = 0.5
@@ -151,20 +180,81 @@ ZERO_MAX_G = 0.5
 DRIFT_STEP_G = 0.002
 
 
+# The bare platform is zeroed by itself (owner 2026-12-30: "software fixes based on what we have now"). A loose contact in
+# the load cell's supply moves the zero by up to 26 g, and every count after it was wrong until somebody pressed "Zero
+# scale". A container weighs far more than AUTO_ZERO_SHARE of itself, so a lighter settled weight is an empty platform.
+AUTO_ZERO_N = 5                        # settled readings in a row that agree (about 5 s)
+AUTO_ZERO_SHARE = 0.25                 # of the empty container's weight
+AUTO_ZERO_MAX_G = 40.0                 # the node itself refuses above 60 g
+AUTO_ZERO_CONTAINER_G = 40.0           # lighter containers cannot be told from a few loose parts: by hand only
+AUTO_ZERO_EVERY = timedelta(seconds=20)
+ZEROED_AT: dict[int, datetime] = {}    # when the node was last asked to zero itself: older zeros are no longer true
+
+
+def bare_platform(db: Session, b: InventoryBin, now: datetime) -> Optional[float]:
+    """The settled weight of an empty platform that is not at zero, else None. (Up to ZERO_MAX_G, _zero_g() is enough.)"""
+    if not calibrated(b) or not b.tare_g or b.tare_g < AUTO_ZERO_CONTAINER_G:
+        return None
+    if (last := ZEROED_AT.get(b.id)) is not None and now - last < AUTO_ZERO_EVERY:
+        return None
+    db.flush()
+    rows = db.execute(select(InventoryMeasurement.mass_g, InventoryMeasurement.recorded_at)
+                      .where(InventoryMeasurement.bin_id == b.id)
+                      .order_by(InventoryMeasurement.recorded_at.desc(), InventoryMeasurement.id.desc()).limit(AUTO_ZERO_N)).all()
+    g = [r[0] for r in rows]
+    if len(g) < AUTO_ZERO_N or max(g) - min(g) > max(0.1, threshold_g(b) / 2) or (now - _utc(rows[-1][1])).total_seconds() > 60:
+        return None
+    return g[0] if ZERO_MAX_G < abs(g[0]) <= AUTO_ZERO_MAX_G and g[0] < AUTO_ZERO_SHARE * b.tare_g else None
+
+
+STILL_FOR = timedelta(minutes=10)
+
+
+def still(db: Session, b: InventoryBin, now: datetime) -> Optional[int]:
+    """The count one tap can bring back: the stock before the last booked change, or behind a weight that is too low."""
+    qty = qty_estimate(b, b.last_mass_g)
+    v = LIVE.get(b.id)
+    if v is None or time.time() - v[2] > LIVE_FRESH_S or (odd := odd_weight(b, v[0])) == "CONTAINER_OFF":
+        return None
+    if odd == "TOO_LIGHT":
+        return qty
+    t = db.scalar(select(InventoryTransaction).where(InventoryTransaction.bin_id == b.id)
+                  .order_by(InventoryTransaction.recorded_at.desc(), InventoryTransaction.id.desc()).limit(1))
+    if t is None or t.kind == "COUNT" or not t.delta_qty_est or t.qty_est_after != qty or now - _utc(t.recorded_at) > STILL_FOR:
+        return None
+    return t.qty_est_after - t.delta_qty_est
+
+
 def _zero_g(db: Session, b: InventoryBin) -> float:
     """The platform's zero seen at the last lift (load-cell drift), else 0.
     Only a SETTLED zero counts: two empty-platform readings in a row that
     agree (a single reading right after the container leaves can be off by
     a whole piece)."""
-    rows = db.scalars(select(InventoryMeasurement.mass_g)
-                      .where(InventoryMeasurement.bin_id == b.id)
-                      .order_by(InventoryMeasurement.recorded_at.desc(),
-                                InventoryMeasurement.id.desc()).limit(200)).all()
+    q = select(InventoryMeasurement.mass_g).where(InventoryMeasurement.bin_id == b.id)
+    if b.id in ZEROED_AT:                                  # the node's own zero has moved since
+        q = q.where(InventoryMeasurement.recorded_at > ZEROED_AT[b.id])
+    rows = db.scalars(q.order_by(InventoryMeasurement.recorded_at.desc(),
+                                 InventoryMeasurement.id.desc()).limit(200)).all()
     for newer, older in zip(rows, rows[1:]):
         if (abs(newer) <= ZERO_MAX_G and abs(older) <= ZERO_MAX_G
                 and abs(newer - older) <= threshold_g(b) / 2):
             return newer
     return 0.0
+
+
+MIN_CONTAINER_G = 10.0                 # lighter than this is an empty platform and no container
+READING_FRESH_S = 180.0
+
+
+def settled_mass(db: Session, b: InventoryBin) -> Optional[float]:
+    """What the scale reads now, minus the platform's zero; None while it moves or without a reading of the last minutes."""
+    rows = db.execute(select(InventoryMeasurement.mass_g, InventoryMeasurement.recorded_at)
+                      .where(InventoryMeasurement.bin_id == b.id)
+                      .order_by(InventoryMeasurement.recorded_at.desc(), InventoryMeasurement.id.desc()).limit(3)).all()
+    if len(rows) < 2 or (datetime.now(timezone.utc) - rows[0][1]).total_seconds() > READING_FRESH_S \
+            or max(r[0] for r in rows[:2]) - min(r[0] for r in rows[:2]) > threshold_g(b) / 2:
+        return None
+    return round(rows[0][0] - _zero_g(db, b), 3)
 
 
 def _pieces(b: InventoryBin, mass: float) -> float:
@@ -175,6 +265,15 @@ def _clean_count(b: InventoryBin, mass: float) -> Optional[int]:
     x = _pieces(b, mass)
     n = round(x)
     return max(0, n) if abs(x - n) <= CLEAN_PC else None
+
+
+def _steady(db: Session, b: InventoryBin) -> bool:
+    """The last STEADY_N stored readings (the newest included) agree within the scale's noise."""
+    db.flush()
+    rows = db.scalars(select(InventoryMeasurement.mass_g).where(InventoryMeasurement.bin_id == b.id)
+                      .order_by(InventoryMeasurement.recorded_at.desc(), InventoryMeasurement.id.desc())
+                      .limit(STEADY_N)).all()
+    return len(rows) == STEADY_N and max(rows) - min(rows) <= threshold_g(b)
 
 
 def record(db: Session, b: InventoryBin, mass: float,
@@ -230,8 +329,9 @@ def record(db: Session, b: InventoryBin, mass: float,
                 b.last_mass_g, b.last_measured_at = round(b.last_mass_g + step, 4), now
             return None
         if abs(x - n) > CLEAN_PC:
-            return None                  # between two counts (still settling): wait
-        if prev is None or abs((prev - b.last_mass_g) / b.unit_mass_g - n) > CLEAN_PC:
+            if abs(x - n) > min(0.49, CLEAN_PC + PIECE_SPREAD * (abs(n) - 1)) or not _steady(db, b):
+                return None              # between two counts (still settling): wait
+        elif prev is None or abs((prev - b.last_mass_g) / b.unit_mass_g - n) > CLEAN_PC:
             return None                  # not confirmed yet: wait for the next reading
         dq = max(n, -before)
         if b.stock_max is not None and before + dq > b.stock_max:
@@ -290,8 +390,8 @@ def bin_out(db: Session, b: InventoryBin, now: Optional[datetime] = None) -> dic
             "calibrated": calibrated(b), "tare_g": b.tare_g, "unit_mass_g": b.unit_mass_g,
             "noise_g": b.noise_g, "calibrated_at": b.calibrated_at,
             "min_change_g": threshold_g(b), "qty_est": qty, "qty_err": qty_error(b),
-            **(live_count(b) or {"qty_live": None, "settled": True}),
-            "reorder_qty": b.reorder_qty, "stock_max": b.stock_max,
+            **(live_count(b) or {"qty_live": None, "settled": True, "odd_weight": None, "live_mass_g": None}),
+            "still": still(db, b, now), "reorder_qty": b.reorder_qty, "stock_max": b.stock_max,
             "low": qty is not None and b.reorder_qty is not None and qty <= b.reorder_qty,
             "notes": b.notes, "is_active": b.is_active, "items": items_out(db, b)}
 
@@ -347,8 +447,11 @@ def save_active_item(db: Session, b: InventoryBin, new_name: Optional[str] = Non
 def select_item(db: Session, b: InventoryBin, item: InventoryBinItem) -> None:
     """Make a saved item the one the scale counts: its values onto the bin, the next reading is the start."""
     save_active_item(db, b)                       # keep the outgoing item's latest (drift-followed) values
+    container = b.tare_g
     for f in _ITEM_FIELDS:
         setattr(b, f, getattr(item, f))
+    if (b.tare_g is None or b.tare_g <= 0) and container and container > 0:
+        b.tare_g = item.tare_g = container        # a saved container mass below zero is never real (bench 2026-12-29)
     for other in db.scalars(select(InventoryBinItem).where(InventoryBinItem.bin_id == b.id)).all():
         other.is_selected = other.id == item.id
     b.last_mass_g = None

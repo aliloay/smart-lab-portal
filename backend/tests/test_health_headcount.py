@@ -52,18 +52,25 @@ def test_headcount_with_cameras_offline_says_door_only(client, db, staff, lab):
     assert x["camera_people"] is None and "door record only" in x["note"]
 
 
-def test_briefing_flags_accounts_still_on_the_published_password(client, db, admin, staff):
-    """Security audit 2026-10-26: the README's sign-in table works on the live portal - the briefing says so."""
+def test_briefing_flags_accounts_still_on_the_published_password(client, db, admin, staff, monkeypatch):
+    """Security audit 2026-10-26: an account that still accepts an old public start password is named."""
     from app.core.security import hash_password
     from app.models import User
     from app.services import briefing
-    u = User(email="admin@giu-uni.de", full_name="Seed admin", hashed_password=hash_password("removed-pass-1"),
+    monkeypatch.setattr(briefing, "PUBLISHED_DEFAULTS", {"seed-admin@example.org": "old-public-password"})
+    u = User(email="seed-admin@example.org", full_name="Seed admin", hashed_password=hash_password("old-public-password"),
              role=admin.role)
     db.add(u); db.commit()
     r = client.get("/api/reliability/briefing", headers=auth_headers(client, staff.email)).json()
-    assert any(i["kind"] == "security" and "admin@giu-uni.de" in " ".join(i["evidence"]) for i in r["items"])
+    assert any(i["kind"] == "security" and "seed-admin@example.org" in " ".join(i["evidence"]) for i in r["items"])
     u.hashed_password = hash_password("a-new-secret-pass-77"); db.commit()
     assert briefing.default_passwords_in_use(db) == []
+
+
+def test_published_passwords_come_from_the_local_setting_only():
+    from app.services.briefing import _published_defaults
+    assert _published_defaults("") == _published_defaults("not json") == _published_defaults("[1]") == {}
+    assert _published_defaults('{"a@example.org": "old"}') == {"a@example.org": "old"}
 
 
 def test_evaluation_lists_measured_and_unmeasured(client, staff, alice):

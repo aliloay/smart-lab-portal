@@ -134,7 +134,7 @@ export default function Labs() {
       )}
 
       <p className="mt-6 text-[12px] text-slate-500">
-        Laboratory images are illustrations of each discipline, not photographs of the rooms.
+        Pictures are illustrations, not photos of the rooms.
       </p>
     </div>
   )

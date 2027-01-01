@@ -2,10 +2,9 @@
 type: "source-mirror"
 source_kind: "source-code"
 source_path: "backend/app/services/briefing.py"
-source_hash: "b0d2651dad19d00981aa8f99fca06869d736d7d4aaa3c9e9cba4e6b686b9112a"
+source_hash: "a13fdc87b84e4e66675a298b3b1f6ec642ebda26d637c676af1b79efec17ebc3"
 generated: true
-updated: "2026-11-04T00:02:39+02:00"
-redactions: ["configured-literal"]
+updated: "2026-12-29T19:27:09+02:00"
 ---
 > Read-only mirror of `backend/app/services/briefing.py` - edit the original in the repository, not this note.
 
@@ -32,6 +31,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models import Alert, SystemSetting
 
 
@@ -39,10 +39,20 @@ def _utc(d):
     return None if d is None else d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
-# The sign-in table in the public README (2026-10-26 audit: on the live portal the admin and staff accounts still
-# accepted these). Checked against each account's CURRENT hash; the answer is cached per hash, so the ~100 ms Argon2
-# check runs once per password change, not on every briefing. Nothing is changed - the owner changes the passwords.
-PUBLISHED_DEFAULTS = {"admin@giu-uni.de": "[REDACTED:configured-literal]", "ramy@giu-uni.de": "removed-pass-2", "ali@giu-uni.de": "removed-pass-3"}
+# Start passwords that older public versions of the repository printed (2026-10-26 audit: on the live portal the admin
+# and staff accounts still accepted them). The values come from the local environment, never from this file; without
+# them nothing is checked. Each is tested against the account's CURRENT hash and the answer is cached per hash, so the
+# ~100 ms Argon2 check runs once per password change, not on every briefing. Nothing is changed - the owner changes
+# the passwords.
+def _published_defaults(raw: str) -> dict[str, str]:
+    try:
+        d = json.loads(raw or "{}")
+    except ValueError:
+        return {}
+    return {str(k): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
+
+
+PUBLISHED_DEFAULTS = _published_defaults(settings.PUBLISHED_DEFAULT_PASSWORDS)
 _default_cache: dict[tuple[str, str], bool] = {}
 
 
@@ -70,7 +80,7 @@ def build(db: Session, services: list[dict], drift: Optional[dict], regressions:
 
     weak = default_passwords_in_use(db)
     if weak:
-        add(1, "security", f"{len(weak)} account(s) still use the password printed in the public README",
+        add(1, "security", f"{len(weak)} account(s) still use a start password that was once public",
             weak + ["Change them on Users & roles (or Profile) - anyone who read the repository can sign in."],
             "/admin/users")
     open_ = db.scalars(select(Alert).where(Alert.is_resolved.is_(False))).all()

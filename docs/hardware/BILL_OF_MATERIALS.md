@@ -1,7 +1,7 @@
 # Bill of materials - Smart Research Laboratory (draft, 21 Nov 2026)
 
 Quantities and part types are taken from the repository's own hardware records (sources in the last column).
-**Prices are deliberately empty**: no price list exists in the repository (docs/defense/DEFENSE_BRIEF.md says so), and
+**Most prices are deliberately empty**: no price list exists in the repository (docs/defense/DEFENSE_BRIEF.md says so), and
 no number is quoted until it comes from a receipt or a dated shop page. Fill `Unit price (EGP)` and `Source of price`,
 then the totals follow. Existing equipment (laptop, router, cameras, lab PCs, robots) is listed separately and not
 counted as project cost.
@@ -15,7 +15,7 @@ counted as project cost.
 | 4 | 1.8" TFT ST7735 160x128 | 1 | door screen | | | DOOR_MASTER_WIRING.md |
 | 5 | 12 V solenoid lock | 1 | lock | | | DOOR_MASTER_WIRING.md |
 | 6 | 12 V relay module (high-triggered) | 1 | switches the lock | | | DOOR_MASTER_WIRING.md |
-| 7 | BC557 PNP + 3.3 kOhm + 15 kOhm resistors | 1 set | relay driver from 3.3 V | | | DOOR_MASTER_WIRING.md |
+| 7 | NPN transistor + resistors (since 8 Nov 2026; before it BC557 PNP + 3.3 kOhm + 15 kOhm) | 1 set | relay driver; part number not recorded | | | DOOR_MASTER_WIRING.md |
 | 8 | 470 uF 25 V electrolytic capacitor | 1 | 12 V bulk at the relay | | | DOOR_MASTER_WIRING.md |
 | 9 | MC-38 magnetic reed switch | 1 | door open/closed | | | DOOR_MASTER_WIRING.md |
 | 10 | Buzzer + red/green LEDs + NPN stage + resistors | 1 set | denial / grant signal (buzzer to be replaced) | | | DOOR_MASTER_WIRING.md |
@@ -43,10 +43,10 @@ counted as project cost.
 | # | Part | Qty | Used for | Unit price (EGP) | Source of price | Record |
 |---|---|---|---|---|---|---|
 | 22 | ESP32 dev board | 1 | REUSE_BIN_1 | | | reusables-node.md |
-| 23 | 5 kg load cell + HX711 | 1 | weighing | | | hardware inventory (owner: 5 kg) |
+| 23 | 1 kg load cell + HX711 | 1 | weighing | | | label on the cell, 8 Oct 2026 (`src/config.h`) |
 | 24 | PN532 NFC module | 1 | item tags | | | reusables-node.md |
 | 25 | 16x2 I2C LCD | 1 | display | | | hardware inventory |
-| 26 | MG90S servo | 1 | lid lock | | | hardware inventory |
+| 26 | MG996R servo (replaced the MG90S of the first list) | 1 | opens the lid with a cord | 199 (shop price on 30 Dec 2026, not a receipt) | mostelectronic.com | label on the motor, 29 Dec 2026 |
 | 27 | NTAG213 stickers | as used | tags on reusable items | | | hardware inventory |
 
 ## 5. Power and enclosures

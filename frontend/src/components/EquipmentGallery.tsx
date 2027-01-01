@@ -75,7 +75,7 @@ export default function EquipmentGallery({ labCode }: { labCode: string }) {
                  className={`relative overflow-hidden grid place-items-center ${tech ? '' : 'bg-gradient-to-br from-slate-800/60 to-slate-900/60'}`}>
               {tech && <Corners />}
               {tech && it.spec && <div className="absolute left-2 bottom-2 flex flex-wrap gap-1">{it.spec.map(t =>
-                <span key={t} className="font-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-ink-950/80 border border-cyan-400/30 text-cyan-200">{t}</span>)}</div>}
+                <span key={t} className="font-mono text-[11px] px-1.5 py-0.5 rounded-sm bg-ink-950/80 border border-cyan-400/30 text-cyan-200">{t}</span>)}</div>}
               {it.image ? <img src={it.image} alt={it.imageAlt ?? it.label} loading="lazy" decoding="async" className={`w-full h-full object-cover ${tech ? 'transition-transform duration-500 group-hover:scale-[1.04]' : ''}`}
                                onError={e => { const el = e.currentTarget; if (p && !el.dataset.fb) { el.dataset.fb = '1'; el.src = `/equipment/${p.file}`; el.alt = it.label } else el.style.display = 'none' }} />
                  : p ? <img src={`/equipment/${p.file}`} alt={it.label} loading="lazy" decoding="async" className={`w-full h-full object-cover ${tech ? 'transition-transform duration-500 group-hover:scale-[1.04]' : ''}`} style={it.pos ? { objectPosition: it.pos } : undefined} onError={e => { e.currentTarget.style.display = 'none' }} />

@@ -239,27 +239,25 @@ bottom-right corner, or **Ask the lab / Ask Smart Lab** in the sidebar.
 **n8n can never open or lock a door or cancel a booking.** If it is down,
 events wait and are delivered later.
 
-### 9. AI assistants — free local models
+### 9. AI assistants — on the laptop only
 
-`backend/app/services/ai.py`, `ai_guide.py` · details in [AI_ASSISTANT.md](AI_ASSISTANT.md)
+`backend/app/services/assistant/` · details in [AI_ASSISTANT.md](AI_ASSISTANT.md) and
+[ai/assistant-engine.md](ai/assistant-engine.md)
 
-| | Staff / admin — "Ask the lab" | Students — "Ask Smart Lab" |
+| | Staff / admin | Students |
 |---|---|---|
-| Model (free, Ollama) | `qwen2.5:3b` | `qwen2.5:1.5b` |
-| How it answers | Calls **read-only tools**: overview, trends, reports, maintenance priorities, open issues, anomalies, lab readiness. Every number comes from the database. | Reads a context the backend prepares: only **this student's** bookings, reports, recent door attempts (with the refusal reason in plain words) and lab access setup, plus the lab list with times already booked (never who booked them). |
-| Knows how the system works | yes | yes |
-| Can change anything | no | no |
+| Window | "Ask Smart Lab" with the tabs **Lab data** and **Project knowledge** | "Ask Smart Lab" |
+| How it answers | From the live records (people inside, devices, stock, issues, bookings, robots) and from checked answers about the project. Every present value comes from the database. | The same way with a student's rights: only **this student's** own bookings, reports and door entries, the free labs, the state of the lab and the checked answers for everybody (never who booked a lab). |
+| When nothing fits | It says so and offers the closest questions | the same |
+| Can change anything | not by itself: it can prepare a booking, a cancellation or a problem report and mark an alert as seen; nothing changes until the user confirms | the same without alerts |
 
-Both assistants share the same short guide to the system: booking, QR and
-RFID, registering a fingerprint and Face ID, what each refusal means, and the
-door, camera and n8n. That's how a student can ask "why isn't my QR code
-working?" or "how do I register my face?" and get a real answer. The guide
-contains no addresses, keys or passwords.
+That's how a student can ask "why isn't my QR code working?" or "how do I
+register my face?" and get a real answer. The answers contain no addresses,
+keys or passwords.
 
-- **Where the models run:** both stay loaded on the laptop's GPU and are
-  loaded when the portal starts.
-- **Limits:** questions have an hourly limit per user, and every question is
-  audited.
+- **Language model:** no answer needs one. A small local one (`qwen2.5:1.5b`,
+  Ollama) only writes the summaries of open issues and of the week.
+- **Every question is audited.**
 
 ---
 

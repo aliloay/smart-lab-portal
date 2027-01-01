@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/e1ed5bb6-034e-4f95-a6dc-8014fa8cdffc
 
 ## Contents
 
-[Problem](#the-problem) · [Solution](#the-solution) · [Differentiators](#differentiators) · [Architecture](#system-architecture) · [Hardware](#physical-hardware-four-nodes) · [Access and vision](#access-and-vision-presence-verification) · [Environment](#environment-monitoring) · [Resources](#consumables-and-reusable-equipment) · [AI](#ai-assistants) · [Obsidian](#obsidian-knowledge-base) · [n8n](#n8n-workflow-automation) · [Digital twin](#digital-twin) · [AR](#mobile-augmented-reality) · [PCs](#computer-and-infrastructure-monitoring) · [Portal](#unified-portal) · [Lab results](#measured-in-the-lab-24-november-2026) · [Model comparisons](#how-the-models-were-chosen) · [Local-first](#local-first-operation) · [Requirements](#requirements) · [Install and launch](#installation-and-one-command-launch) · [Configuration](#configuration) · [Firmware](#firmware) · [Testing](#testing-and-validation) · [Security](#security-and-privacy) · [Limitations](#known-limitations) · [Structure](#project-structure) · [Academic context](#academic-context) · [Licence](#licence-and-attribution)
+[Problem](#the-problem) · [Solution](#the-solution) · [Differentiators](#differentiators) · [Architecture](#system-architecture) · [Hardware](#physical-hardware-four-nodes-plus-the-esp32-cam-at-the-door) · [Access and vision](#access-and-vision-presence-verification) · [Environment](#environment-monitoring) · [Resources](#consumables-and-reusable-equipment) · [AI](#ai-assistants) · [Obsidian](#obsidian-knowledge-base) · [n8n](#n8n-workflow-automation) · [Digital twin](#digital-twin) · [AR](#mobile-augmented-reality) · [PCs](#computer-and-infrastructure-monitoring) · [Portal](#unified-portal) · [Lab results](#measured-in-the-lab-24-november-2026) · [Model comparisons](#how-the-models-were-chosen) · [Local-first](#local-first-operation) · [Requirements](#requirements) · [Install and launch](#installation-and-one-command-launch) · [Configuration](#configuration) · [Firmware](#firmware) · [Testing](#testing-and-validation) · [Security](#security-and-privacy) · [Limitations](#known-limitations) · [Structure](#project-structure) · [Academic context](#academic-context) · [Licence](#licence-and-attribution)
 
 ## The problem
 
@@ -35,7 +35,7 @@ Facilities run access control, cameras, occupancy, environmental sensors, consum
 
 ## The solution
 
-One local backend that every device, camera, robot collector and PC agent reports to, one portal on top of it, and rules that connect the records: a door entry becomes a presence record the cameras can confirm; a stock withdrawal while nobody is inside becomes something to check; a sensor threshold becomes an alert and a workflow. Local language models answer questions from the records and from the project's knowledge base.
+One local backend that every device, camera, robot collector and PC agent reports to, one portal on top of it, and rules that connect the records: a door entry becomes a presence record the cameras can confirm; a stock withdrawal while nobody is inside becomes something to check; a sensor threshold becomes an alert and a workflow. A local assistant answers questions from the live records and from checked answers about the project.
 
 ## Differentiators
 
@@ -77,7 +77,7 @@ Full diagrams with protocols and sequence of an entry: [docs/architecture/master
 | **Master** | Two-factor door access, fail-secure 12 V lock | ESP32, PN532 NFC, AS608 fingerprint, ST7735 TFT, relay, door contact, LEDs | [master-node.md](docs/hardware/master-node.md) |
 | **Environment** | Monitoring only (not a certified safety device) | DHT22, MQ-2, 2× PIR, 5-channel flame board | [environment-node.md](docs/hardware/environment-node.md) |
 | **Consumables** | Weighs a parts bin, estimates the count | 1 kg load cell + HX711, 16×2 LCD | [consumables-node.md](docs/hardware/consumables-node.md) |
-| **Reusables** | NFC check-out, servo lid | PN532, MG90S servo, reed switch, LCD | [reusables-node.md](docs/hardware/reusables-node.md) |
+| **Reusables** | NFC check-out, servo lid | PN532, MG996R servo, load cell + HX711, reed switch, LCD | [reusables-node.md](docs/hardware/reusables-node.md) |
 
 | ![Master Node](docs/media/hardware/master_node_render.png) | ![Environment Node](docs/media/hardware/environment_node_render.png) | ![Consumables Node](docs/media/hardware/consumables_node_render.png) | ![Reusables Node](docs/media/hardware/reusables_node_render.png) |
 |---|---|---|---|
@@ -105,7 +105,7 @@ Consumables: mass → estimated pieces; low stock → reorder workflow; a withdr
 
 ## AI assistants
 
-Ask the lab (staff), a student assistant, Ask the project (knowledge agent), Scan the lab and local voice. Common questions are answered instantly from the records; open ones by a local model (Ollama, qwen2.5) with nine read-only tools. Assistants cannot act on hardware; the only change they prepare is a booking the user confirms. [docs/ai/](docs/ai/assistant-overview.md)
+Lab data and Project knowledge (staff), a student assistant, Scan the lab and local voice, all answered by one engine. It reads the live records for questions about now and more than 500 checked answers for "how does it work"; when neither fits, it says so and offers the closest questions. No language model writes these answers; a small local one (Ollama) only writes the summaries of open issues and of the week. Sources have plain names. Assistants cannot act on hardware. They can prepare a booking, a cancellation or a problem report (staff: also mark an alert as seen); nothing changes until the user confirms. [docs/ai/](docs/ai/assistant-overview.md)
 
 ## Obsidian knowledge base
 
@@ -117,7 +117,7 @@ The vault ([`docs/knowledge/obsidian/vault/`](docs/knowledge/obsidian/vault/), 3
 
 ## n8n workflow automation
 
-27 workflow exports (24 in [`automation/n8n/json/`](automation/n8n/json/)): reports, booking reminders, device offline, sensor thresholds, hazard escalation, low stock, unattended stock change, overdue items, robot without booking, PC offline, emergency. [n8n-overview.md](docs/automation/n8n-overview.md) · [workflow-inventory.md](docs/automation/workflow-inventory.md) · [workflow-deployment.md](docs/automation/workflow-deployment.md)
+27 workflow exports in [`automation/n8n/json/`](automation/n8n/json/), 24 for the laboratory (00 to 23) and 3 for the knowledge base: reports, booking reminders, device offline, sensor thresholds, hazard escalation, low stock, unattended stock change, overdue items, robot without booking, PC offline, emergency. [n8n-overview.md](docs/automation/n8n-overview.md) · [workflow-inventory.md](docs/automation/workflow-inventory.md) · [workflow-deployment.md](docs/automation/workflow-deployment.md)
 
 ![Workflows 16 and 06 drawn from their JSON, ending on the real reports page](docs/media/n8n/workflows_16_and_06.png)
 
@@ -161,14 +161,14 @@ The last visit to the GIU Robotics Lab, with both cameras, both robots and the l
 
 | | |
 |---|---|
-| ![Camera analysis rate over the hour](reports/final-giu-lab-evidence-2026-11-24/figures/fig_camera_fps.png) | ![Camera rate by number of people in view](reports/final-giu-lab-evidence-2026-11-24/figures/fig_fps_by_people.png) |
-| Both cameras held their limit of 6 analyses per second (median 6.0, 3,144 samples each) | Median rate 6.0 with up to 3 people in view; with 6 or more it fell to 4.6 and 4.1 (only 31 and 13 such samples) |
+| ![Camera analysis rate over 45 minutes](reports/final-giu-lab-evidence-2026-11-24/figures/fig_camera_fps.png) | ![Camera rate by number of people in view](reports/final-giu-lab-evidence-2026-11-24/figures/fig_fps_by_people.png) |
+| Median 6.0 analyses per second on both cameras, the configured limit, with dips to 2.6 (the chart shows the first 45 minutes, 2,418 samples each) | Median rate 6.0 with up to 3 people in view; with 6 or more it fell to 4.6 and 4.1 (only 31 and 13 such samples) |
 | ![Age of robot data in the portal](reports/final-giu-lab-evidence-2026-11-24/figures/fig_robot_data_age.png) | ![TCP connect times on the lab network](reports/final-giu-lab-evidence-2026-11-24/figures/fig_tcp_connect.png) |
 | Robot data age at the 95th percentile: UR5e 0.29 s, FANUC 0.36 s | Connect times to the router, cameras and robots on the lab network |
 
 Cable pulls and a router restart were also done on purpose. Two of them found faults (old camera frames after a cable pull, and a UR5e pose shown as fresh for 47 s after the router came back); both were fixed afterwards and tested offline only, because there was no later visit.
 
-On the home bench (21 and 29 November 2026) the door unlocked within 10 ms of a matching second factor, a QR code added about 160 ms for the booking check, the lock was driven locked 0.47 s after power returned, and all five ESP32 nodes reconnected within 5.4 s of the router coming back. A card-reader freeze at every relock was traced to a missing flyback diode on the lock; with a 1N4007 fitted it passed 22 of 22 cycles. Source: [MEASUREMENTS_2026-11-21.md](docs/reports/MEASUREMENTS_2026-11-21.md).
+On the home bench (21 and 29 November 2026) the door unlocked within 10 ms of a matching second factor, a QR code added about 160 ms for the booking check, the lock was driven locked 0.47 s after power returned, and all five ESP32 nodes reported again within 5.4 s of the router's network being ready (about 31 s after its power returned). A card-reader freeze at every relock was traced to a missing flyback diode on the lock; with a 1N4007 fitted it passed 22 of 22 cycles. Source: [MEASUREMENTS_2026-11-21.md](docs/reports/MEASUREMENTS_2026-11-21.md).
 
 ## How the models were chosen
 
@@ -176,11 +176,11 @@ Every model in the system was picked by testing it on the lab's own data, on the
 
 ![Person detectors: recall against milliseconds per frame](docs/media/benchmarks/person_detectors_recall_vs_speed.png)
 
-Twelve person detectors on 123 recorded lab frames with 363 people. The larger transformers (RT-DETR-L, RF-DETR Small and Medium) found the most people but took 80 to 113 ms per frame. YOLO26s fed at the camera frame's own shape (544x960) was chosen: recall 0.923, and 0.882 on small people, at 36.4 ms. The tracker settings, the inference engines, the re-identification engine and nine published trackers were compared the same way. [CV_BENCHMARK_2026-10-26.md](docs/CV_BENCHMARK_2026-10-26.md) · [SECURITYCAM_ENGINE_AUDIT_2026-10-13.md](docs/benchmarks/SECURITYCAM_ENGINE_AUDIT_2026-10-13.md) · [REID_GPU_AUDIT_2026-10-13.md](docs/benchmarks/REID_GPU_AUDIT_2026-10-13.md)
+Twelve person detectors on 123 recorded lab frames with 363 people. The larger transformers (RT-DETR-L, RF-DETR Small and Medium) found the most people but took 80 to 113 ms per frame. YOLO26s with an input of 544x960, close to the shape of the 960x540 camera frame, was chosen: recall 0.923, and 0.882 on small people, at 36.4 ms. The tracker settings, the inference engines, the re-identification engine and eight published trackers were compared the same way. [CV_BENCHMARK_2026-10-26.md](docs/CV_BENCHMARK_2026-10-26.md) · [SECURITYCAM_ENGINE_AUDIT_2026-10-13.md](docs/benchmarks/SECURITYCAM_ENGINE_AUDIT_2026-10-13.md) · [REID_GPU_AUDIT_2026-10-13.md](docs/benchmarks/REID_GPU_AUDIT_2026-10-13.md)
 
 ![Local language models: facts correct against answer time](docs/media/benchmarks/local_llm_accuracy_vs_time.png)
 
-Nine model and device combinations for the knowledge assistant. Qwen2.5-7B matched Qwen3-1.7B at 9 of 11 facts but was three to four times slower, so Qwen3-1.7B was chosen. The portal assistant kept Qwen2.5-1.5B, which scored 86.5% on 52 portal questions against 80.8% for Qwen3-1.7B Qwen2.5-3B scored 88.5% there, but its slowest answers (95th percentile) took 46 s against 24 s. [LOCAL_MODEL_BENCHMARK_2026-11-21.md](docs/benchmarks/LOCAL_MODEL_BENCHMARK_2026-11-21.md) · [AGENT_SPEED_REPORT_2026-10-27.md](docs/AGENT_SPEED_REPORT_2026-10-27.md)
+Nine model and device combinations for the knowledge assistant, compared in November. Since 29 December the assistants answer without a language model; Qwen2.5-1.5B only writes the summaries. Qwen2.5-7B matched Qwen3-1.7B at 9 of 11 facts but was three to four times slower, so Qwen3-1.7B was chosen. The portal assistant kept Qwen2.5-1.5B, which scored 86.5% on 52 portal questions against 80.8% for Qwen3-1.7B. Qwen2.5-3B scored 88.5% there, but its slowest answers (95th percentile) took 46 s against 24 s. [LOCAL_MODEL_BENCHMARK_2026-11-21.md](docs/benchmarks/LOCAL_MODEL_BENCHMARK_2026-11-21.md) · [AGENT_SPEED_REPORT_2026-10-27.md](docs/AGENT_SPEED_REPORT_2026-10-27.md)
 
 The equipment detector behind "Scan the lab" went through more training rounds than any other model. The first twelve-class YOLO11s (v2), trained on one box per photo, found 134 of the 238 objects in the multi-object photos. The rounds after it, scored against the owner's own boxes:
 
@@ -194,7 +194,7 @@ Two earlier lessons: a larger model (YOLO11m) found fewer objects than the nano 
 
 ## Local-first operation
 
-Everything runs on one PC on the lab Wi-Fi; databases, AI, knowledge, n8n and camera services listen on localhost. The feature-by-feature dependency table, and the honest status of the formal offline test (script ready, internet-disconnected run not yet done), are in [docs/deployment/local-network-and-offline.md](docs/deployment/local-network-and-offline.md).
+Everything runs on one PC on the lab Wi-Fi; databases, AI, knowledge, n8n and camera services listen on localhost. The feature-by-feature dependency table, and the honest status of the formal offline test (30 minutes with the internet disconnected and the four nodes on: 28 of 31 rounds passed all 13 checks, and the first three failed because not all helper programs had been started), are in [docs/deployment/local-network-and-offline.md](docs/deployment/local-network-and-offline.md).
 
 ## Requirements
 
@@ -224,7 +224,7 @@ copy .env.example .env      # set POSTGRES_PASSWORD, SECRET_KEY (32+ characters)
 powershell -ExecutionPolicy Bypass -File .\launch.ps1 -Build
 ```
 
-`launch.ps1` checks Docker and `.env`, starts the stack (adding n8n when `AUTOMATION_WEBHOOK_BASE` is set), waits for the health checks and prints the URLs: portal `http://localhost/` on a fresh installation (`https://localhost/` once a local certificate exists, see [docs/SECURITY.md](docs/SECURITY.md)), API `http://127.0.0.1:8000/api/health`. `stop.ps1` / `stop.bat` stop the containers and keep all data. The full lab start, including the face server, camera services, Ollama and helpers, is `launch.bat` ([docs/How_To_Run_System.md](docs/How_To_Run_System.md)).
+`launch.ps1` checks Docker and `.env`, starts the stack (adding n8n when `AUTOMATION_WEBHOOK_BASE` is set), waits for the health checks and prints the URLs: portal `http://localhost/` on a fresh installation (`https://localhost/` once a local certificate exists, see [docs/SECURITY.md](docs/SECURITY.md)), API `http://127.0.0.1:8000/api/health`. `stop.ps1` / `stop.bat` stop the containers and keep all data. The full lab start, including the face server, camera services, Ollama and helpers, is `launch.bat`. Step-by-step guide with accounts, ports, stopping and common problems: [docs/How_To_Run_System.md](docs/How_To_Run_System.md).
 
 ## Configuration
 
@@ -234,16 +234,18 @@ All settings come from `.env` ([`.env.example`](.env.example) lists them with pl
 
 Build and flash with the Arduino CLI (FQBN `esp32:esp32:esp32`; the Master needs `PartitionScheme=huge_app`); libraries and steps per node in [wiring-and-pinouts.md](docs/hardware/wiring-and-pinouts.md) and each firmware README. Compile and upload in one step with a fresh `--build-path` (old `build/` folders in the sketch directories hold stale binaries), then check the `[BOOT]` version line. Flash the door node only with the owner present: it drives a physical lock.
 
-On the boards (30 Nov 2026): Master `portal-1.3`, Environment `env-0.1.1`, Consumables `bin-0.6`, Reusables `reuse-mod-0.10`.
+On the boards (30 Dec 2026): Master `portal-1.3`, Environment `env-0.1.1`, Consumables `bin-0.9.1`, Reusables `reuse-mod-0.13.4`. The repository holds later builds of two of them that were compiled but not flashed: Master `portal-1.4` and Environment `env-0.2`. Built-in door cards are optional and are set in `secrets.h`; other cards are enrolled in the portal.
 
 ## Testing and validation
 
-| Suite | Result (29-30 Nov 2026; backend 17 Dec 2026) |
+| Suite | Result (version of 17 Dec 2026, unless another date is given) |
 |---|---|
 | Backend (`tools/ops/test_backend_fast.ps1`) | 1074 passed, 3 skipped |
-| tools/security_vision | 459 passed |
-| tools/knowledge · robot_monitor · relay + ops | 114 · 51 · 41 passed |
+| tools/security_vision | 462 passed |
+| tools/knowledge · robot_monitor · relay + ops | 115 · 51 · 41 passed |
+| tools/pc_agent · firmware/face_server | 45 · 24 passed |
 | Frontend | 27 unit tests, `tsc --noEmit` and `vite build` pass |
+| Final version, 31 Dec 2026: backend · tools/knowledge · frontend | 2,717 · 150 · 35 passed |
 | Bench, 29 Nov | door 22/22 unlock-relock cycles with 1N4007; reusable bin 104 g reference → 104.0 g, 6/6 weighed take/return |
 | Hardware | see [hardware-validation.md](docs/hardware/hardware-validation.md) |
 
@@ -255,7 +257,7 @@ No secrets, face data, unblurred images or database contents are in the reposito
 
 ## Known limitations
 
-Hardware measurements still open (power distribution, FANUC pose check), the formal offline run, a real-phone AR measurement and the cross-camera name handoff when feet are hidden. New accounts take their first password from `.env` or a random one; change any older account that still uses a demo password. Full list: [KNOWN_ISSUES.md](KNOWN_ISSUES.md) · status: [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Hardware measurements still open (power distribution, FANUC pose check), an offline run with cameras and robots, a real-phone AR measurement and the cross-camera name handoff when feet are hidden. New accounts take their first password from `.env` or a random one; change any older account that still uses a demo password. Full list: [KNOWN_ISSUES.md](KNOWN_ISSUES.md) · status: [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 Defense framing and the remaining optimisation work: [docs/defense/DEFENSE_BRIEF.md](docs/defense/DEFENSE_BRIEF.md) · [docs/defense/OPTIMIZATION_AND_REMAINING_WORK.md](docs/defense/OPTIMIZATION_AND_REMAINING_WORK.md).
 
@@ -278,15 +280,23 @@ launch.ps1 / stop.ps1 One-command core stack start and stop (launch.bat = full l
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). `main` is protected; changes go in through pull requests.
 
-This is the version used for the backend test result of 17 December 2026 (1,074 passed, 3 skipped). It was prepared for publication on 31 December 2026: access data, card numbers, spoken names, private files, working notes and the option of an online language service with its tests were taken out, and some names, comments, screenshots and example addresses were changed. Backend tests of this copy: 1,070 passed, 3 skipped. The day-by-day history is not published; commit and pull request numbers in dated reports belong to it.
+The repository holds three versions, each with a tag:
+
+| Tag | Version |
+|---|---|
+| `v2026-11-24` | used in the final laboratory session on 24 November 2026 |
+| `v2026-12-17` | used for the backend test result of 17 December 2026 |
+| `v2026-12-31` | final version |
+
+They were prepared for publication on 31 December 2026: access data, card numbers, spoken names, private files, working notes and the option of an online language service with its tests were taken out, and some names, comments, screenshots and example addresses were changed. So the two older versions are not the tested files letter for letter; the public version of 17 December has 1,070 passing backend tests instead of 1,074. The day-by-day history is not published; commit and pull request numbers in dated reports belong to it.
 
 ## Future work
 
-Kept separate from what exists: complete the open hardware measurements, the offline run and real-phone tests; calibrate camera 2 for cross-camera naming; verify the FANUC twin; and, only after a signed-off commissioning step, any robot control. PLC, MQTT and Raspberry Pi integration were early proposals and are not part of the system.
+Kept separate from what exists: complete the open hardware measurements, an offline run with cameras and robots, and real-phone tests; test how names pass between the two cameras; verify the FANUC twin; and, only after a signed-off commissioning step, any robot control. PLC, MQTT and Raspberry Pi integration were early proposals and are not part of the system.
 
 ## Academic context
 
-This project is the implementation of the GIU Bachelor's thesis **"Design and Development of an Intelligent IoT-Based Smart Research Laboratory"** by Ali Loay (German International University, Cairo; submission 5 January 2027), supervised by Dr. Ramy Amir Shawkey Shenouda with Eng. Shehab Hesham as teaching assistant. The platform title above describes the broader facility-intelligence proposition that grew from it; the thesis keeps its official title. The thesis document itself is not published in this repository.
+This project is the implementation of the GIU Bachelor's thesis **"Design and Development of an Intelligent IoT-Based Smart Research Laboratory"** by Ali Loay (German International University, Cairo; submission 5 January 2027), supervised by Dr. Ramy Amir Shawkey Shenouda and Eng. Shehab Hesham. The platform title above describes the broader facility-intelligence proposition that grew from it; the thesis keeps its official title. The thesis document itself is not published in this repository.
 
 ## Licence and attribution
 

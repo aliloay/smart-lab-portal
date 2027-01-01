@@ -35,10 +35,10 @@ try {
   await p.waitForSelector('text=/Last report/', { timeout: 10000 })
   out.panel_open = true
   // typed question about the selected target
-  await p.fill('input[placeholder^="e.g."]', 'Is anything wrong?')
+  await p.fill('input[aria-label="Question about the picture"]', 'Is anything wrong?')
   const t1 = Date.now()
   await p.click('button[aria-label="Ask"]')
-  await p.waitForSelector('text=/from the live record/', { timeout: 30000 })
+  await p.waitForFunction(() => (document.querySelector('[data-turn]')?.children[1]?.textContent ?? '').length > 5, null, { timeout: 30000 })
   out.typed_answer_ms = Date.now() - t1
   out.typed_target = asks[0]?.code ?? null
   // spoken question - same target, local speech service
@@ -47,10 +47,10 @@ try {
   await p.waitForTimeout(3500)
   const t2 = Date.now()
   await p.click('button[aria-label="Stop and ask"]')
-  await p.waitForFunction(() => document.querySelectorAll('div.space-y-1 > div.text-\\[12\\.5px\\]').length >= 2, null, { timeout: 60000 })
+  await p.waitForFunction(() => document.querySelectorAll('[data-turn]').length >= 2, null, { timeout: 60000 })
   await p.waitForFunction(() => !/Looking it up|Transcribing/.test(document.body.innerText), null, { timeout: 120000 })
   out.voice_total_ms = Date.now() - t2
-  out.transcript = await p.evaluate(() => [...document.querySelectorAll('div.space-y-1 > div.text-\\[12\\.5px\\]')].pop()?.textContent ?? '')
+  out.transcript = await p.evaluate(() => [...document.querySelectorAll('[data-turn]')].pop()?.firstElementChild?.textContent ?? '')
   out.voice_target = asks[1]?.code ?? null
   out.same_target = !!out.typed_target && out.typed_target === out.voice_target
   if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT, fullPage: true })

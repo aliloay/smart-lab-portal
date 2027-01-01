@@ -91,8 +91,7 @@ export default function BookingDetail() {
 
       {/* ------------------------------------------------- session summary */}
       <section>
-        <SectionTitle icon={<ShieldCheck size={15} />}
-          sub="Reconstructed from the door's own events. Nothing here is estimated.">
+        <SectionTitle icon={<ShieldCheck size={15} />}>
           Access session
         </SectionTitle>
         <AccessSteps s={s} />
@@ -105,7 +104,7 @@ export default function BookingDetail() {
       <div className="grid xl:grid-cols-3 gap-6">
         {/* ------------------------------------------------------ timeline */}
         <section className="xl:col-span-2">
-          <SectionTitle icon={<Clock size={15} />} sub="Every recorded step, in order, to the second.">
+          <SectionTitle icon={<Clock size={15} />}>
             Timeline
           </SectionTitle>
           <div className="card p-5">

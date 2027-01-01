@@ -168,7 +168,7 @@ function HealthPanel({ services, serviceError, connected, compact = false }: {
               <HealthBadge state={overall} label={overall === 'ONLINE' ? 'Operational' : HEALTH_LABEL[overall]} />
               <span className="text-xs text-slate-500">{summary}</span>
             </div>
-            <p className="mt-1 text-xs text-slate-500">Platform services and laboratory devices are assessed separately. Missing reports stay unknown.</p>
+            
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -232,7 +232,7 @@ function AttentionPanel({ alerts, failed, scopeId, compact = false }: {
             <ShieldAlert size={16} className="text-amber-300" />
             <h2 id={compact ? 'wall-attention-heading' : 'attention-heading'} className="text-sm font-semibold text-white">{compact ? 'Priority incidents' : 'Needs attention'}</h2>
           </div>
-          {!compact && <p className="mt-1 text-xs text-slate-500">Open alerts, ordered by severity. Original records remain available.</p>}
+          
         </div>
         <Link to="/admin/alerts" className="shrink-0 text-xs font-medium text-cyan-300 hover:text-cyan-200">View all <ArrowRight size={12} className="inline" /></Link>
       </div>
@@ -240,15 +240,15 @@ function AttentionPanel({ alerts, failed, scopeId, compact = false }: {
         <div className="my-auto py-10 text-center">
           <AlertTriangle size={22} className="mx-auto text-amber-300" />
           <p className="mt-3 text-sm font-medium text-slate-200">Alert status unavailable</p>
-          <p className="mt-1 text-xs text-slate-500">The alert source could not be reached. No zero count is inferred.</p>
+          
         </div>
       ) : alerts === null ? (
         <div className="mt-4 space-y-3"><Skeleton className="h-16" /><Skeleton className="h-16" /><Skeleton className="h-16" /></div>
       ) : !visible.length ? (
         <div className="my-auto py-10 text-center">
           <div className="mx-auto grid h-10 w-10 place-items-center rounded-full border border-emerald-300/20 bg-emerald-300/[.06] text-emerald-300"><ShieldAlert size={17} /></div>
-          <p className="mt-3 text-sm font-medium text-slate-200">No open alerts in this scope</p>
-          <p className="mt-1 text-xs text-slate-500">The alert service returned no unresolved records.</p>
+          <p className="mt-3 text-sm font-medium text-slate-200">No open alerts</p>
+          
         </div>
       ) : (
         <>
@@ -460,8 +460,8 @@ function RobotPanel({ robots, labId, compact = false }: {
         <div className="flex min-w-0 items-center gap-1.5"><Bot size={13} className="shrink-0 text-cyan-300" /><h2 id="wall-robots-heading" className="truncate text-xs font-semibold text-white">Robot fleet</h2></div>
         <Link to="/robots" className="shrink-0 text-[10px] text-cyan-300 hover:text-cyan-200">Details <ArrowRight size={11} className="inline" /></Link>
       </div>
-      {robots === null ? <p className="m-2 text-[10px] text-slate-400">Robot telemetry unavailable · movement unknown.</p>
-        : scoped.length === 0 ? <p className="m-2 text-[10px] text-slate-400">No robot telemetry · movement unknown.</p>
+      {robots === null ? <p className="m-2 text-[10px] text-slate-400">Robots: no data</p>
+        : scoped.length === 0 ? <p className="m-2 text-[10px] text-slate-400">Robots: no data</p>
           : <div className="wall-robot-list">
             {scoped.slice(0, 3).map(robot => (
               <Link key={robot.device_id} to={'/robots/' + robot.device_id} className="wall-robot-row">
@@ -482,7 +482,7 @@ function RobotPanel({ robots, labId, compact = false }: {
         <Link to="/admin/equipment?tab=robots" className="text-xs text-cyan-300 hover:text-cyan-200">Fleet details <ArrowRight size={12} className="inline" /></Link>
       </div>
       {robots === null ? <div className="mt-3 space-y-2"><Skeleton className="h-16" /><Skeleton className="h-16" /></div>
-        : scoped.length === 0 ? <div className="mt-4 rounded-lg border border-white/[.06] bg-black/15 p-4 text-xs text-slate-500">No robot telemetry is reporting in this scope. Movement state is unknown.</div>
+        : scoped.length === 0 ? <div className="mt-4 rounded-lg border border-white/[.06] bg-black/15 p-4 text-xs text-slate-500">No data from the robots</div>
           : <div className="mt-3 space-y-2">
             {scoped.slice(0, 3).map(robot => (
               <Link key={robot.device_id} to={'/robots/' + robot.device_id} className="flex items-center gap-3 rounded-xl border border-white/[.07] bg-black/20 p-2.5 transition hover:border-cyan-400/30">
@@ -517,7 +517,7 @@ function WallRecentEvents({ events, sourceError }: { events: DashboardEvent[]; s
         <div className="flex min-w-0 items-center gap-1.5"><Clock3 size={13} className="shrink-0 text-cyan-300" /><h2 id="wall-recent-heading" className="truncate text-xs font-semibold text-white">Recent events</h2></div>
         <Link to="/command#events-heading" className="shrink-0 text-[10px] text-cyan-300 hover:text-cyan-200">Full timeline <ArrowRight size={11} className="inline" /></Link>
       </div>
-      {sourceError && <p className="px-2 pt-1 text-[9px] text-amber-300">Some event sources unavailable · list may be incomplete.</p>}
+      {sourceError && <p className="px-2 pt-1 text-[9px] text-amber-300">List may be incomplete</p>}
       {!events.length ? <p className="m-2 text-[10px] text-slate-400">No recent events returned.</p>
         : <ol className="wall-recent-list">
           {events.slice(0, 3).map(event => (
@@ -546,7 +546,7 @@ function EventStream({ events, active, onChange, sourceError }: {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2"><Clock3 size={15} className="text-cyan-300" /><h2 id="events-heading" className="text-sm font-semibold text-white">Event timeline</h2></div>
-          <p className="mt-1 text-xs text-slate-500">Recent access, vision, robot, and environment records from their existing sources.</p>
+          
         </div>
         <div className="flex flex-wrap gap-1" role="group" aria-label="Filter events">
           {filters.map(filter => (
@@ -557,8 +557,8 @@ function EventStream({ events, active, onChange, sourceError }: {
           ))}
         </div>
       </div>
-      {sourceError && <p role="status" className="mt-3 rounded-lg border border-amber-300/15 bg-amber-300/[.04] px-3 py-2 text-[11px] text-amber-200/80">One or more event sources could not be read. The timeline may be incomplete.</p>}
-      {!visible.length ? <div className="mt-4 rounded-xl border border-white/[.06] bg-black/15 p-6 text-center text-xs text-slate-500">No matching events were returned by the selected sources.</div>
+      {sourceError && <p role="status" className="mt-3 rounded-lg border border-amber-300/15 bg-amber-300/[.04] px-3 py-2 text-[11px] text-amber-200/80">The timeline may be incomplete.</p>}
+      {!visible.length ? <div className="mt-4 rounded-xl border border-white/[.06] bg-black/15 p-6 text-center text-xs text-slate-500">No events</div>
         : <ol className="mt-4 divide-y divide-white/[.06]">
           {visible.slice(0, 20).map(event => (
             <li key={event.key}>
@@ -916,7 +916,7 @@ export default function CommandCenter({ wall = false }: { wall?: boolean }) {
             <Radar size={13} /> Smart Lab <span className="text-slate-600">/</span> Control room
           </div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Command center</h1>
-          <p className="mt-1 max-w-xl text-xs text-slate-500">Current laboratory conditions, open issues, and the sources behind each status.</p>
+          
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 rounded-xl border border-white/[.08] bg-black/20 px-3 py-2 text-xs text-slate-400">
@@ -953,9 +953,9 @@ export default function CommandCenter({ wall = false }: { wall?: boolean }) {
 
       <section aria-label="Operational summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <MetricLink to="/admin/devices" label="Devices reporting" value={serviceError || reportedDevices == null || expectedDevices == null ? '—' : reportedDevices + ' / ' + expectedDevices}
-          sub={serviceError ? 'Device status unavailable' : 'Configured devices · platform and lab'} tone={serviceError ? 'warn' : reportedDevices === expectedDevices && expectedDevices !== 0 ? 'good' : reportedDevices === 0 ? 'bad' : 'warn'} icon={<Database size={16} />} />
+          sub={serviceError ? 'Device status unavailable' : 'Platform and lab'} tone={serviceError ? 'warn' : reportedDevices === expectedDevices && expectedDevices !== 0 ? 'good' : reportedDevices === 0 ? 'bad' : 'warn'} icon={<Database size={16} />} />
         <MetricLink to="/admin/access" label="People inside" value={peopleInside == null ? '—' : peopleInside}
-          sub="Door access records · camera count shown separately" icon={<Users size={16} />} />
+          sub="By the door" icon={<Users size={16} />} />
         <MetricLink to="/robots" label="Robot fleet" value={robots === null ? '—' : reportingRobots + ' / ' + currentRobots.length}
           sub={robots === null ? 'Waiting for telemetry' : movingRobots + ' physical moving · ' + simulatedRobots + ' simulated'} tone={movingRobots ? 'good' : reportingRobots === 0 ? 'warn' : 'neutral'} icon={<Bot size={16} />} />
         <MetricLink to="/admin/alerts" label="Open alerts" value={alerts === null ? '—' : scopedAlerts.length}
@@ -986,12 +986,12 @@ export default function CommandCenter({ wall = false }: { wall?: boolean }) {
             ) : (
               <div className="flex min-h-[250px] flex-col items-center justify-center rounded-xl border border-dashed border-white/[.12] bg-black/15 px-5 text-center">
                 <Radar size={22} className="text-slate-600" />
-                <p className="mt-3 text-sm font-medium text-slate-300">No verified floor layout for this scope</p>
-                <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500">The available Robotics Lab drawing is a camera-based schematic. A measured layout for this laboratory has not been configured.</p>
+                <p className="mt-3 text-sm font-medium text-slate-300">No floor map for this lab</p>
+                
               </div>
             )}
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-white/[.06] pt-3 text-[10.5px] text-slate-500">
-            <span>Door state is shown only when the controller or camera reports it.</span>
+            
             <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />Confirmed online</span>
             <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-amber-300" />Stale / impaired</span>
             <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-slate-500" />Unknown</span>
@@ -1009,7 +1009,7 @@ export default function CommandCenter({ wall = false }: { wall?: boolean }) {
             <div className="flex items-center gap-2"><Clock3 size={15} className="text-cyan-300" /><h2 id="recent-heading" className="text-sm font-semibold text-white">Recent events</h2></div>
             <button type="button" className="text-xs text-cyan-300 hover:text-cyan-200" onClick={() => document.getElementById('events-heading')?.scrollIntoView({ behavior: 'smooth' })}>Timeline <ArrowRight size={12} className="inline" /></button>
           </div>
-          {!dashboardEvents.length ? <p className="mt-4 rounded-lg border border-white/[.06] bg-black/15 p-4 text-xs text-slate-500">No events have been returned by the available sources.</p>
+          {!dashboardEvents.length ? <p className="mt-4 rounded-lg border border-white/[.06] bg-black/15 p-4 text-xs text-slate-500">No events</p>
             : <ul className="mt-3 space-y-2">
               {compactEvents.map(event => (
                 <li key={event.key}>
@@ -1029,7 +1029,7 @@ export default function CommandCenter({ wall = false }: { wall?: boolean }) {
       <EventStream events={dashboardEvents} active={eventFilter} onChange={setEventFilter} sourceError={eventSourceError} />
       <LabCards tiles={tiles} onSelect={id => setScope(String(id))} />
       <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-600">
-        <span>Source timestamps and freshness are preserved where the APIs report them. Unknown values are not treated as zero.</span>
+        <span />
         <span>{refreshAt ? 'Service check ' + relative(refreshAt) : serviceError ? 'Service check unavailable' : 'Checking service status…'}</span>
       </div>
     </div>

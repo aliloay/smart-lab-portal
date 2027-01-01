@@ -246,8 +246,7 @@ export default function FaceEnrollment({ userId, savedSubject, onEnrolled }: {
             {cameraError && <div className="absolute inset-0 grid place-items-center p-4 text-center text-[12px] text-warn-soft">{cameraError}</div>}
           </div>
           <p className="text-[11.5px] text-slate-400">
-            The person looks at the door camera from about 50 cm. Between captures they turn
-            their head slightly and change expression, so the samples differ.
+            Stand about 50 cm from the door camera and turn the head slightly between captures.
           </p>
           <div>
             <div className="flex justify-between text-[11.5px] text-slate-400 mb-1">

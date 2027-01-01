@@ -64,10 +64,19 @@ constexpr uint32_t WEIGHT_STABLE_TIME_MS        = 1000;   // VERIFY: spread must
 constexpr float    WEIGHT_CHANGE_THRESHOLD_G    = 4.0f;   // 0.10 (29 Nov): was 10 g - an ESP32 (8.8 g) lifted out by hand went unseen; noise is 0.2 g
 constexpr uint32_t HX711_READY_TIMEOUT_MS       = 1500;   // no sample this long = HX711 unavailable
 constexpr uint32_t HX711_RESET_GAP_MS           = 2000;   // at most one automatic HX711 power-cycle per 2 s
+// 0.13: a loose data wire (30 Dec) gave the same number again and again, 160 times a second. The HX711 makes 10 a second.
+constexpr uint32_t HX711_MIN_GAP_MS             = 50;     // two readings closer than this are not real
+constexpr uint8_t  HX711_BAD_LIMIT              = 5;      // this many bad ones in a row = scale fault
+constexpr uint8_t  HX711_SAME_LIMIT             = 20;     // the same number this often in a row = frozen (real ones always differ)
+constexpr uint8_t  HX711_GOOD_LIMIT             = 10;     // good ones in a row before the scale is trusted again
+constexpr float    CHANGE_SPREAD_G              = 1.2f;   // a change counts when the readings agree this well ...
+constexpr uint32_t CHANGE_CALM_MS               = 300;    // ... for this long (or WEIGHT_STABLE_TIME_MS at the wider limit)
+constexpr float    WEIGHT_SEND_STEP_G           = 1.0f;   // a smaller settled difference than this is not sent on its own
+constexpr uint32_t WEIGHT_SEND_GAP_MS           = 3000;
+constexpr uint32_t LID_BY_HAND_MS               = 150;    // lid open without a request for this long = alarm
 constexpr float    DRIFT_TRACK_BAND_G           = 1.5f;   // idle creep smaller than this is removed
 constexpr uint32_t DRIFT_TRACK_EVERY_MS         = 5000;   // one small correction per 5 s at most
 constexpr uint32_t DRIFT_TRACK_SAVE_MS          = 600000; // corrected zero saved at most every 10 min
-constexpr uint32_t NFC_HEALTH_MS               = 30000;  // AUD-06: reader self-check interval
 constexpr uint32_t ENROLL_TAG_TIMEOUT_MS        = 30000;  // guided tagging: wait this long for the tag
 constexpr float    PORTAL_TARE_MAX_G            = 60.0f;  // portal tare refused above this (cannot zero a full bin)
 constexpr uint32_t WEIGH_BEFORE_TIMEOUT_MS      = 3000;   // wait this long for a stable "before"
@@ -112,8 +121,21 @@ constexpr int      SERVO_SAFE_MAX_ANGLE = 180;
 constexpr int      SERVO_PULSE_MIN_US   = 500;    // MG90S range used by ESP32Servo
 constexpr int      SERVO_PULSE_MAX_US   = 2400;
 constexpr uint32_t SERVO_MOVE_MS        = 600;    // VERIFY: time to reach an angle
-constexpr uint32_t SERVO_CLOSE_MS       = 600;     // closing: 1 deg per step (90 deg = ~0.7 s; was 16 ms = 1.5 s, owner 17 Nov: "quite slow")
-constexpr uint32_t SERVO_OPEN_MS        = 0;      // 0 = one direct move at full torque (lab 17 Nov: an eased open
+constexpr int      SERVO_CLOSE_MS       = 2400;   // 0.10.4: the string lets the lid down slowly (600 ms: it slammed)
+constexpr int      SERVO_OPEN_MAX_MS    = 3000;   // longest opening / closing time that can be set
+constexpr int      SERVO_OPEN_MS        = 900;    // 0.10.4 (29 Dec, MG996R pulls the lid with a string): video of the 700 ms move: lid stuck for
+                                                  // 0.4 s, then flew open in 0.3 s. (0 = one direct move, needed with the old pedal linkage)
+constexpr float    SERVO_LOOSE_DEG      = 78.6f;  // the lid leaves its seat here (log and video, 30 Dec); followed by itself afterwards
+constexpr float    SERVO_LAND_DEG       = 4.5f;   // closing: slow for the last degrees ...
+constexpr float    SERVO_LAND_DEG_S     = 6.0f;   // ... at this speed
+constexpr int      SERVO_RELAX_DEG      = 5;      // 0.10.5: with the lid open, back off this much (5 with open = 66, 3 with open = 70). Video 29 Dec: LCD letters are back
+                                                  // after about 5 deg, the lid starts to fall only after about 9 deg
+constexpr int      SERVO_RELAX_MAX_DEG  = 10;
+constexpr uint32_t SERVO_RELAX_MS       = 500;
+constexpr int      SERVO_PWM_BITS       = 16;     // pulse resolution: 0.3 us; the library default of 10 bits is 19.5 us = 1.9 deg
+constexpr int      SERVO_PUSH_MAX_DEG   = 8;      // lid still shut after the move: go on by at most this much
+constexpr uint32_t SERVO_PUSH_MS        = 250;    // ... 2 deg in this time
+constexpr uint32_t SERVO_PUSH_WAIT_MS   = 250;    // ... after waiting this long
                                                   // stick-slipped on the pedal spring; serial log showed no brown-out)
 constexpr uint32_t SERVO_FRAME_MS       = 20;     // one new angle per servo pulse (50 Hz): smaller steps only make it stutter      // opening (2026-11-17): 1 deg per step (90 deg = ~0.35 s; 8 ms was "quite slow").
                                                   // Was one jump at full speed: the MG90S stuttered ("steps") under the pedal load.
@@ -123,7 +145,7 @@ constexpr uint32_t OPEN_HOLD_MS         = 8000;   // VERIFY: lid kept open for t
 // ---------------------------------------------------------- reed / lid -----
 constexpr int      REED_LEVEL_WHEN_CLOSED = LOW;  // VERIFY: magnet at the reed when the lid is closed
 constexpr uint32_t REED_DEBOUNCE_MS       = 50;
-constexpr uint32_t LID_OPEN_TIMEOUT_MS    = 5000; // reed must show OPEN after the press (MG90S took 3.3 s)
+constexpr uint32_t LID_OPEN_TIMEOUT_MS    = 7000; // reed must show OPEN after the move (longest move 3 s + 4 small pushes)
 constexpr uint32_t LID_CLOSE_TIMEOUT_MS   = 8000; // and CLOSED after the release
 
 // ---------------------------------------------------------------- RFID -----
@@ -146,20 +168,27 @@ const char *const PATH_NFC_SCAN       = "/api/reusable/scan";
 const char *const PATH_RETURN_DONE    = "/api/reusable/complete";
 const char *const PATH_CHECKOUT_DONE  = "/api/reusable/checkout-complete";
 const char *const PATH_WEIGHT_CHANGE  = "/api/reusable/weight-change";
-constexpr uint32_t UNEXPLAINED_QUIET_MS = 10000;   // after a cycle, weight changes are the cycle's own
+constexpr uint32_t UNEXPLAINED_QUIET_MS = 10000;   // drift tracking starts this long after a cycle
+const char *const PATH_LID            = "/api/reusable/lid";   // 0.13: lid opened / closed by hand
 const char *const PATH_COMMAND_NEXT   = "/api/access/commands/next";        // ?device_uid=
 const char *const PATH_COMMAND_STATUS = "/api/access/commands/%ld/progress";
 const char *const PATH_RFID_INVENTORY = "";   // no portal endpoint yet: inventories are only logged
 
 const char *const DEVICE_ID = "REUSE_BIN_1";
 const char *const LAB_ID    = "LAB_01";       // Robotics Lab (the breadboards are lab 1 items)
-const char *const FIRMWARE_VERSION = "reuse-mod-0.11";  // 0.11 (30 Nov, audit): AUD-04/05/06; 0.10: 4 g change threshold; 0.9 (29 Nov): weight in the heartbeat; 0.8: guided tag enrolment (ENROLL_TAG); 0.7: idle drift tracking, no heartbeat while the servo moves; 0.6: portal TARE, HX711 reset rate limit;   // 0.2: smooth opening sweep, Wi-Fi sleep off; 0.3 (17 Nov): faster sweeps
+const char *const FIRMWARE_VERSION = "reuse-mod-0.13.4";  // 0.13 (30 Dec): scale read all the time by its own task, a frozen scale is noticed, every weight change goes to LCD and portal, alarm when the lid is opened by hand, motor steps on their own timer; 0.10.7 (30 Dec): slows down when the lid sensor says the lid is loose; 0.10.6 (29 Dec): repeats the result of a take / return on a bad network; 0.10.5 (29 Dec): backs off a little while the lid is open (LCD letters stay visible); 0.10.4 (29 Dec): smooth lid (fine steps, soft start and stop, slow closing); 0.10.3 (29 Dec): gradual opening, time adjustable; 0.10.2 (29 Dec): weighs also when the lid did not close; 0.10.1 (29 Dec): renews a stale Wi-Fi connection; 0.10: 4 g change threshold; 0.9 (29 Nov): weight in the heartbeat; 0.8: guided tag enrolment (ENROLL_TAG); 0.7: idle drift tracking, no heartbeat while the servo moves; 0.6: portal TARE, HX711 reset rate limit;   // 0.2: smooth opening sweep, Wi-Fi sleep off; 0.3 (17 Nov): faster sweeps
 // Fixed address on the Smart_Lab router (as the old bin firmware: .154).
 #define USE_STATIC_IP 1
 constexpr uint8_t STATIC_IP[4] = {192, 168, 1, 154}, GATEWAY_IP[4] = {192, 168, 1, 1},
                   SUBNET_MASK[4] = {255, 255, 255, 0};
 constexpr uint32_t WIFI_RETRY_MS     = 10000;
+constexpr int8_t   WIFI_TX_QUARTER_DBM = 78;      // sending power in quarter dBm (78 = 19.5 dBm, full)
+constexpr uint8_t  LINK_FAILS_IN_ROW   = 4;       // no answer this often in a row ...
+constexpr uint8_t  LINK_FAILS_OF_10    = 5;       // ... or this often in the last 10 requests: renew the Wi-Fi connection
+constexpr uint32_t LINK_RENEW_FIRST_MS = 60000;   // pause before the next renewal, doubled each time without success
+constexpr uint32_t LINK_RENEW_MAX_MS   = 600000;
 constexpr uint32_t HTTP_TIMEOUT_MS   = 3000;
+constexpr uint32_t RESULT_RETRY_MS   = 30000;   // 0.10.6: the result of a lid cycle is repeated this long when the portal does not answer
 constexpr uint32_t HEARTBEAT_MS      = 30000;
 constexpr uint32_t COMMAND_POLL_MS   = 2000;
 constexpr uint32_t CHECKOUT_SCAN_TIMEOUT_MS = 60000;  // take the item, then scan it within this

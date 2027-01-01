@@ -326,7 +326,8 @@ def heartbeat(req: HeartbeatRequest, db: Session = Depends(get_db),
 
     # The firmware sends a heartbeat the moment the door or lock changes;
     # tell open pages at once instead of waiting for their 30 s refresh.
-    lock_before = (device.component_state or {}).get("relay_locked")
+    components_before = dict(device.component_state or {})
+    lock_before = components_before.get("relay_locked")
     door_changed = req.door_closed is not None and req.door_closed != device.door_closed
     lock_changed = (req.components is not None and "relay_locked" in req.components
                     and req.components["relay_locked"] != lock_before)
@@ -347,6 +348,9 @@ def heartbeat(req: HeartbeatRequest, db: Session = Depends(get_db),
                   device_id=device.id, message=f"{device.name} online")
         resolve_offline_alerts(db, device)
     db.commit()
+    if req.components is not None and req.components.get("reusable_bin") is True:
+        from app.api.routes.reusable import after_heartbeat
+        after_heartbeat(db, device, components_before)
     if door_changed or lock_changed:
         # Best effort and after the commit: pages refetch over REST, so the
         # database stays the only source of truth. Guarded like events.py:

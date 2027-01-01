@@ -21,8 +21,6 @@ const char *binStateName(BinState s) {
 
 void TransactionManager::go(BinState s) {
   if (s == _state) return;
-  // AUD-04: a change still pending from a cycle belongs to that cycle (already weighed), not to "nobody asked".
-  if (s == BinState::IDLE) _p.scale.takeChange(nullptr, nullptr);
   LOG("TRANSACTION", "%s -> %s", binStateName(_state), binStateName(s));
   _state = s;
   _enteredMs = millis();
@@ -57,6 +55,9 @@ void TransactionManager::update() {
   _p.scale.setDriftTracking(_state == BinState::IDLE && _p.lid.state() == LidState::LID_CLOSED &&
                             el >= UNEXPLAINED_QUIET_MS);
 
+  _p.scale.allowReset(_p.servo.idle());
+  if (waitingForRequest()) watchBin();
+
   switch (_state) {
     case BinState::IDLE:
     case BinState::OFFLINE:
@@ -84,10 +85,16 @@ void TransactionManager::update() {
     }
 
     case BinState::OPENING:                // only the reed says the lid opened
-      if (_p.lid.state() == LidState::LID_OPEN) {
+      // 0.10.4: the time to take the item starts when the lid has finished opening, not when it leaves the reed
+      // 0.10.8: no stop when the lid comes loose (0.10.7 did: stop + 2 deg back + restart felt jerky, owner 30 Dec 00:14)
+      if (_p.lid.state() == LidState::LID_OPEN) _p.servo.lidLoose();      // 0.13.2: only remembers the angle, the move goes on
+      if (_p.lid.state() == LidState::LID_OPEN && _p.servo.holding()) {   // 0.13.4: full pull until the lid is up, only then back off
         _obs.lidOpened = true;
         _itemSeenMs = _changeSinceMs = _settledMs = 0;
+        _p.servo.relaxHold();
         go(BinState::OPEN);
+      } else if (_p.lid.state() != LidState::LID_OPEN && _p.servo.pushFurther()) {
+        break;                             // stuck lid: a little more, slowly
       } else if (el >= LID_OPEN_TIMEOUT_MS) {
         _p.servo.release();
         f.set(FAULT_LID_OPEN_TIMEOUT, "pedal pressed, reed never showed OPEN");
@@ -115,8 +122,8 @@ void TransactionManager::update() {
       float g = _p.scale.grams();
       bool weighing = !isnan(g) && !isnan(_obs.weightBeforeG);
       bool changed = weighing && !_itemSeenMs && fabsf(g - _obs.weightBeforeG) >= LID_ITEM_MIN_CHANGE_G;
-      if (!changed) _changeSinceMs = 0; else if (!_changeSinceMs) _changeSinceMs = now;
-      if (changed && now - _changeSinceMs >= LID_CHANGE_HOLD_MS) { _itemSeenMs = now; _settledMs = 0; _liveDeltaG = NAN; }
+      if (!_itemSeenMs) { if (!changed) _changeSinceMs = 0; else if (!_changeSinceMs) _changeSinceMs = now; }
+      if (changed && now - _changeSinceMs >= LID_CHANGE_HOLD_MS) { _itemSeenMs = now; _settledMs = 0; _liveDeltaG = NAN; _changeSinceMs = 0; }
       if (_itemSeenMs && !_settledMs) {
         float d = g - _obs.weightBeforeG;
         if (isnan(_liveDeltaG) || fabsf(d - _liveDeltaG) >= LID_SETTLE_BAND_G) {
@@ -127,6 +134,15 @@ void TransactionManager::update() {
           _settledMs = now;
           LOG("TRANSACTION", "Weight settled at %+.1f g", _liveDeltaG);
         }
+      } else if (_settledMs && weighing && fabsf(g - _obs.weightBeforeG - _liveDeltaG) >= LID_ITEM_MIN_CHANGE_G) {
+        // 0.13: another item goes in or out while the lid is still open: show it and wait for the hand again
+        if (!_changeSinceMs) _changeSinceMs = now;
+        if (now - _changeSinceMs >= LID_CHANGE_HOLD_MS) { _itemSeenMs = now; _settledMs = 0; _liveDeltaG = NAN; _changeSinceMs = 0; }
+      } else if (_settledMs) _changeSinceMs = 0;
+      if (_settledMs && (isnan(_stepSentG) || fabsf(_liveDeltaG - _stepSentG) >= LID_ITEM_MIN_CHANGE_G) &&
+          _p.wifi.connected() && _p.portal.failsInRow() == 0) {
+        _stepSentG = _liveDeltaG;            // the portal sees the step while the lid is still open
+        _p.portal.weightChange(_liveDeltaG, g, true);
       }
       bool handClear = _settledMs && now - _settledMs >= LID_HAND_CLEAR_MS;
       bool tooLong = !_itemSeenMs ? el >= LID_MAX_OPEN_MS
@@ -156,7 +172,13 @@ void TransactionManager::update() {
     case BinState::VERIFYING: {            // weigh + inventory AFTER closing
       if (_obs.lidClosed && !_rfidStarted) { _rfidStarted = true; _p.rfid.startInventory(); }
       float g = NAN;
-      if (_obs.lidClosed && (!weighStable(WEIGH_AFTER_TIMEOUT_MS, &g) || _p.rfid.busy())) break;
+      // 0.10.2 (29 Dec): weigh also when the lid did not close. Before, such a cycle was sent as "not weighed", so an
+      // item taken in addition went unseen. The portal still gets lid_closed = false.
+      if (!weighStable(WEIGH_AFTER_TIMEOUT_MS, &g) || (_obs.lidClosed && _p.rfid.busy())) break;
+      if (isnan(g)) LOG("TRANSACTION", "NOT WEIGHED: %s (lid %s, spread %.1f g)",
+                        !_p.scale.available() ? "scale not answering" : !_p.scale.calibrated() ? "scale not calibrated"
+                                                                      : "scale did not settle",
+                        _obs.lidClosed ? "closed" : "open", _p.scale.spreadGrams());
       _obs.weightAfterG = g;
       if (_obs.rfidUsed && _obs.lidClosed && _p.rfid.lastInventoryValid()) _obs.rfidAfter = _p.rfid.lastInventory();
       else _obs.rfidUsed = false;
@@ -211,37 +233,40 @@ void TransactionManager::idleTasks() {
     // Idle: the total weight in the bin (all items), or "Ready" without a scale.
     float g = _p.scale.grams();
     char l2[17];
-    if (isnan(g)) snprintf(l2, sizeof l2, "Ready");
-    else snprintf(l2, sizeof l2, "%.1f g", g);
+    if (_p.scale.calibrated() && !_p.scale.available()) snprintf(l2, sizeof l2, "SCALE FAULT");   // 0.13: never a wrong number
+    else if (isnan(g)) snprintf(l2, sizeof l2, "Ready");
+    else snprintf(l2, sizeof l2, "%.1f g", fabsf(g) < 0.05f ? 0.0f : g);
     _p.lcd.setIdle("SMART BIN", l2);
+  }
+  if (_byHand) {                            // 0.13: stays until the lid is closed
+    float d = _p.scale.grams() - _handBeforeG;
+    char l2[17];
+    if (isnan(d) || fabsf(d) < LID_ITEM_MIN_CHANGE_G) snprintf(l2, sizeof l2, "CLOSE THE BIN");
+    else snprintf(l2, sizeof l2, "%+.1f g %s", d, d < 0 ? "OUT" : "IN");
+    _p.lcd.setIdle("OPENED BY HAND", l2);
   }
   _p.lcd.update();
 
-  // audit AUD-06 (2026-11-30): the reader is checked every NFC_HEALTH_MS and restarted if it stopped answering.
-  _p.nfc.health();
-  if (_p.nfc.available()) f.clear(FAULT_PN532_UNAVAILABLE); else f.set(FAULT_PN532_UNAVAILABLE, "no scans possible");
   NfcScan s;
   if (_p.nfc.poll(&s)) { handleScan(s); return; }
-
-  // A settled weight change while idle, not right after a cycle: nobody asked.
-  // audit AUD-04 (2026-11-30): the event used to be taken (and lost) before the state/quiet checks. Now it stays
-  // pending through the quiet period and is reported as soon as the bin is quiet and online.
-  WeightState kind; float d;
-  if (_state == BinState::IDLE && millis() - _enteredMs >= UNEXPLAINED_QUIET_MS && _p.wifi.connected() &&
-      _p.scale.takeChange(&kind, &d)) {
-    LOG("TRANSACTION", "Unexplained weight change %+.1f g", d);
-    _p.portal.weightChange(d, _p.scale.grams());
-  }
 
   if (!_p.wifi.connected()) return;
   uint32_t now = millis();
   // 0.7: never while the servo moves - a heartbeat is a blocking HTTP call that delays the sweep steps.
-  if (_p.servo.idle() && (now - _lastHeartbeatMs >= HEARTBEAT_MS || _lastHeartbeatMs == 0)) heartbeat();
+  float still = _p.scale.stableGrams();
+  bool moved = !isnan(still) && (isnan(_sentG) || fabsf(still - _sentG) >= WEIGHT_SEND_STEP_G) &&
+               now - _lastWeightSentMs >= WEIGHT_SEND_GAP_MS;         // 0.13: the portal follows the display
+  if (_p.servo.idle() && (moved || now - _lastHeartbeatMs >= HEARTBEAT_MS || _lastHeartbeatMs == 0)) heartbeat();
   if (_state == BinState::IDLE && now - _lastPollMs >= COMMAND_POLL_MS) {
     _lastPollMs = now;
     BinCommand c = _p.portal.nextCommand();
     if (_p.portal.reachable()) f.clear(FAULT_BACKEND_DOWN); else f.set(FAULT_BACKEND_DOWN);
-    if (!c.present) return;
+    if (_p.portal.failsInRow() == 0) _p.wifi.linkWorks();
+    if (!c.present) {
+      // idle and nothing to do: the only moment at which the connection may be renewed
+      if (_p.servo.idle() && _p.wifi.renewIfStale(_p.portal.failsInRow(), _p.portal.failsOfLast10())) _p.portal.resetLink();
+      return;
+    }
     if (c.command == "ENROLL_TAG") {    // 0.8: staff tag an item; the LCD guides, like the door's card enrolment
       String name = c.assetName.length() ? c.assetName : c.assetTag;
       _p.portal.commandStatus(c.id, "RUNNING", "WAIT_TAG", "Hold the tag at the bin's reader");
@@ -252,8 +277,6 @@ void TransactionManager::idleTasks() {
       uint32_t t0 = millis();
       while (millis() - t0 < ENROLL_TAG_TIMEOUT_MS) {
         if (_p.nfc.poll(&s)) { got = true; break; }
-        _p.scale.update();             // audit AUD-05: no false "HX711 stopped answering" during the wait
-        _p.lid.update();
         delay(30);
       }
       if (got) {
@@ -280,6 +303,7 @@ void TransactionManager::idleTasks() {
       } else {
         _p.lcd.show("ZEROING SCALE", "Do not touch");
         bool ok = s.tare();
+        if (ok && _byHand) _handBeforeG = 0;
         LOG("LOADCELL", "Portal tare: %s (was %.1f g)", ok ? "zeroed" : "failed", g);
         _p.portal.commandStatus(c.id, ok ? "DONE" : "FAILED", ok ? "ZEROED" : "TARE_FAILED",
                                 ok ? "Scale zeroed" : "The scale did not give a steady reading");
@@ -331,6 +355,13 @@ void TransactionManager::handleScan(const NfcScan &scan) {
 }
 
 void TransactionManager::startCycle(TxKind kind) {
+  if (_byHand) {                            // a request came while the lid was open by hand: from here on it is a request
+    _byHand = false;
+    if (_byHandTold) _p.portal.lidByHand(false, _handBeforeG, _p.scale.stableGrams());
+    _byHandTold = false;
+  }
+  _stepSentG = NAN;
+  _lidSeenClosed = false;                   // whatever this request does with the lid is not 'by hand'
   _obs = CycleObservation{kind};
   _verdict = Verdict();
   LOG("TRANSACTION", "%s authorised by the portal: %s", kind == TxKind::RETURN ? "RETURN" : "CHECKOUT",
@@ -344,32 +375,115 @@ bool TransactionManager::weighStable(uint32_t timeoutMs, float *grams) {
   *grams = NAN;
   if (!_p.scale.available() || !_p.scale.calibrated()) return true;     // not weighed
   if (_p.scale.stable()) { *grams = _p.scale.stableGrams(); return true; }
+  // 0.13: not quite still, but all readings lie close together: their mean is far better than 'not weighed'
+  if (millis() - _enteredMs >= timeoutMs && _p.scale.spreadGrams() <= 3.0f * WEIGHT_STABILITY_THRESHOLD_G) {
+    *grams = _p.scale.grams();
+    LOG("TRANSACTION", "Scale not quite still (spread %.1f g): mean used", _p.scale.spreadGrams());
+    return true;
+  }
   return millis() - _enteredMs >= timeoutMs;                            // gave up: not weighed
 }
 
+// 0.10.6 (29 Dec, before the exhibition): the result was sent once; on a crowded network a lost answer meant "NOT RECORDED".
+// Now it is repeated until the portal answers or RESULT_RETRY_MS are over. The cycle number makes a repeat count once.
+bool TransactionManager::sendAgain(const CompleteReply &r, uint32_t since) {
+  if (r.ok || (r.httpCode > 0 && r.httpCode < 500) || millis() - since >= RESULT_RETRY_MS) return false;
+  LOG("TRANSACTION", "Result not delivered (%d) after %lu ms: again", r.httpCode, (unsigned long)(millis() - since));
+  _p.lcd.show("SENDING RESULT", "Please wait...");
+  delay(1000);
+  return true;
+}
+
 void TransactionManager::finishVerifying() {
+  // 0.13: what this request changed is its own; everything after it is a change without a request
+  _p.scale.settleAt(isnan(_obs.weightAfterG) ? _obs.weightBeforeG : _obs.weightAfterG);
   _verdict = verifyCycle(_obs, WEIGHT_CHANGE_THRESHOLD_G);
   LOG("TRANSACTION", "After: %s, delta %s, RFID %s -> %s", fmtGrams(_obs.weightAfterG).c_str(),
       isnan(_verdict.deltaG) ? "n/a" : (String(_verdict.deltaG, 1) + " g").c_str(),
       _obs.rfidUsed ? ("removed " + _verdict.rfid.removed.toString() + " added " + _verdict.rfid.added.toString()).c_str()
                     : "not used",
       _verdict.summary().c_str());
+  _p.portal.newCycle();
+  uint32_t since = millis();
+  CompleteReply r;
   if (_obs.kind == TxKind::RETURN) {
-    CompleteReply r = _p.portal.returnDone(_uid, _obs.lidOpened, _obs.lidClosed,
-                                           _obs.weightBeforeG, _obs.weightAfterG, extraJson());
+    do r = _p.portal.returnDone(_uid, _obs.lidOpened, _obs.lidClosed, _obs.weightBeforeG, _obs.weightAfterG, extraJson());
+    while (sendAgain(r, since));
     if (!r.ok) { fail("NOT RECORDED", "Call staff"); return; }
     bool ok = r.recorded && _verdict.verified && r.weightCheck != "MISMATCH";
-    if (ok) finish(true, "VERIFIED", "Transaction OK");
+    if (ok) finish(true, r.lcd1.length() ? r.lcd1 : String("RETURNED"), r.lcd2.length() ? r.lcd2 : String("THANK YOU"));   // 0.13: item and grams
     else finish(false, r.lcd1.length() ? r.lcd1 : String("CHECK NEEDED"), r.lcd2.length() ? r.lcd2 : String("Staff review"));
   } else {
     // Checkout by weight: the portal compares before / after and records it.
-    CompleteReply r = _p.portal.checkoutDone(_commandId, _obs.lidOpened, _obs.lidClosed,
-                                             _obs.weightBeforeG, _obs.weightAfterG);
+    do r = _p.portal.checkoutDone(_commandId, _obs.lidOpened, _obs.lidClosed, _obs.weightBeforeG, _obs.weightAfterG);
+    while (sendAgain(r, since));
     if (!r.ok) { fail("NOT RECORDED", "Call staff"); return; }
     bool ok = r.recorded && r.weightCheck != "MISMATCH";
     finish(ok, r.lcd1.length() ? r.lcd1 : _assetName.substring(0, 16),
            r.lcd2.length() ? r.lcd2 : String(ok ? "ENJOY!" : "CHECK NEEDED"));
   }
+}
+
+bool TransactionManager::waitingForRequest() const {
+  return _state == BinState::IDLE || _state == BinState::OFFLINE || _state == BinState::FAULT ||
+         _state == BinState::TRANSACTION_VERIFIED || _state == BinState::TRANSACTION_FAILED;
+}
+
+// 0.13 (owner, 30 Dec): the bin is closed between requests. A lid opened by hand is an alarm on the display and in the
+// portal until it is closed; every weight change without a request is named on both.
+void TransactionManager::watchBin() {
+  uint32_t now = millis();
+  bool open = _p.lid.state() == LidState::LID_OPEN;
+  if (_p.lid.state() == LidState::LID_CLOSED) { _lidSeenClosed = true; _lidOpenSinceMs = 0; }
+  else if (open && !_lidOpenSinceMs) _lidOpenSinceMs = now ? now : 1;
+
+  if (!_byHand && open && _lidSeenClosed && _p.servo.idle() && now - _lidOpenSinceMs >= LID_BY_HAND_MS) {
+    _byHand = true;
+    _byHandTold = false;
+    _lastLidTryMs = 0;
+    _handBeforeG = _p.scale.lastSettled();
+    LOG("TRANSACTION", "ALARM: lid opened by hand (weight before %s)", fmtGrams(_handBeforeG).c_str());
+    _p.lcd.show("OPENED BY HAND", "CLOSE THE BIN");
+  }
+  bool net = _p.wifi.connected();
+  if (_byHand && open && !_byHandTold && net && (!_lastLidTryMs || now - _lastLidTryMs >= 2000)) {
+    _lastLidTryMs = now;
+    _byHandTold = _p.portal.lidByHand(true, _handBeforeG, _p.scale.stableGrams()).ok;
+  }
+
+  // weight changes, in the order in which they happened
+  WeightState kind; float d, g;
+  if (!_unsent.used && _p.scale.takeChange(&kind, &d, &g)) {
+    LOG("TRANSACTION", "Weight change without a request: %+.1f g", d);
+    _unsent = {d, g, true};
+    char l2[17];
+    snprintf(l2, sizeof l2, "%+.1f g %s", d, d < 0 ? "OUT" : "IN");
+    _p.lcd.flash("NO REQUEST", l2);         // at once; the item's name follows with the portal's answer
+    _lastWeightSentMs = 0;
+  }
+  if (_unsent.used && net && (!_lastWeightSentMs || now - _lastWeightSentMs >= 2000)) {
+    _lastWeightSentMs = now;
+    ScanReply r = _p.portal.weightChange(_unsent.d, _unsent.g);
+    if (r.ok || (r.httpCode >= 400 && r.httpCode < 500)) _unsent.used = false;      // otherwise it is sent again
+    if (r.ok) { _sentG = _unsent.g; if (r.lcd1.length()) _p.lcd.flash(r.lcd1, r.lcd2); }
+  }
+
+  // closed again: the last change must be weighed first (a moment of rest, at most 4 s)
+  if (_byHand && !open) {
+    if (!_lidClosedSinceMs) _lidClosedSinceMs = now ? now : 1;
+    bool weighed = !_unsent.used && _p.scale.stable() && now - _lidClosedSinceMs >= 1500;
+    if ((weighed || now - _lidClosedSinceMs >= 4000) && (!_lastLidTryMs || now - _lastLidTryMs >= 1000)) {
+      _lastLidTryMs = now;
+      if (!_byHandTold && net) _byHandTold = _p.portal.lidByHand(true, _handBeforeG, NAN).ok;   // it was opened while offline
+      ScanReply r = net ? _p.portal.lidByHand(false, _handBeforeG, _p.scale.stableGrams()) : ScanReply();
+      if (r.ok || now - _lidClosedSinceMs >= 60000) {
+        _byHand = _byHandTold = false;
+        _lidClosedSinceMs = 0;
+        LOG("TRANSACTION", "Lid closed again after it was opened by hand");
+        if (r.lcd1.length()) _p.lcd.flash(r.lcd1, r.lcd2);
+      }
+    }
+  } else _lidClosedSinceMs = 0;
 }
 
 void TransactionManager::finish(bool verified, const String &l1, const String &l2) {
@@ -393,7 +507,8 @@ String TransactionManager::extraJson() const {
 }
 
 void TransactionManager::heartbeat() {
-  _lastHeartbeatMs = millis();
+  _lastHeartbeatMs = _lastWeightSentMs = millis();
+  if (_p.scale.stable()) _sentG = _p.scale.stableGrams();
   HeartbeatInfo h{_p.scale.available(), _p.scale.calibrated(), _p.nfc.available(), _p.lcd.available(),
                   _p.lid.fitted(), _p.servo.calibrated(), _p.servo.lockedOut(),
                   _p.lid.state() == LidState::LID_OPEN ? 1 : _p.lid.state() == LidState::LID_CLOSED ? 2 : 0,
