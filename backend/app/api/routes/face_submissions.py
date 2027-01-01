@@ -267,14 +267,14 @@ def approve(sid: int, db: Session = Depends(get_db), staff: User = Depends(requi
             data = b"".join(storage.open(key))
             r = httpx.post(f"{settings.FACE_SERVER_URL}/enroll",
                            params={"name": person.auth_subject}, content=data,
-                           headers={"Content-Type": "image/jpeg"},
+                           headers={"Content-Type": "image/jpeg", "X-Device-Key": settings.DEVICE_API_KEY},
                            timeout=httpx.Timeout(20.0, connect=3.0))
             r.raise_for_status()
             saved += r.json().get("status") == "saved"
         if saved:
             # as the staff upload does (enrollment.py): without it the new samples are not used
             # until the face server's next restart / training
-            httpx.post(f"{settings.FACE_SERVER_URL}/train",
+            httpx.post(f"{settings.FACE_SERVER_URL}/train", headers={"X-Device-Key": settings.DEVICE_API_KEY},
                        timeout=httpx.Timeout(120.0, connect=3.0)).raise_for_status()
     except (httpx.HTTPError, ValueError):
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -349,7 +349,7 @@ def review_photos(sid: int, req: PhotoReview, db: Session = Depends(get_db),
                     continue
             r = httpx.post(f"{settings.FACE_SERVER_URL}/enroll",
                            params={"name": person.auth_subject}, content=data,
-                           headers={"Content-Type": "image/jpeg"},
+                           headers={"Content-Type": "image/jpeg", "X-Device-Key": settings.DEVICE_API_KEY},
                            timeout=httpx.Timeout(20.0, connect=3.0))
             r.raise_for_status()
             row["used"] = r.json().get("status") == "saved"
@@ -357,7 +357,7 @@ def review_photos(sid: int, req: PhotoReview, db: Session = Depends(get_db),
             saved += row["used"]
             outcome.append(row)
         if saved:
-            httpx.post(f"{settings.FACE_SERVER_URL}/train",
+            httpx.post(f"{settings.FACE_SERVER_URL}/train", headers={"X-Device-Key": settings.DEVICE_API_KEY},
                        timeout=httpx.Timeout(120.0, connect=3.0)).raise_for_status()
     except (httpx.HTTPError, ValueError):
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,

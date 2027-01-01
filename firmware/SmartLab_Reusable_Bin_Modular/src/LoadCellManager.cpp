@@ -75,11 +75,20 @@ void LoadCellManager::update() {
   // has to type hxreset - and keep those values out of the average.
   int32_t code = (int32_t)v;
   if (code == -1 || code == 0 || code == -8388608) {
+    // 2026-11-29: at most one power-cycle per HX711_RESET_GAP_MS, and the log line only for the first few and then
+    // every 30th. Before, a dead HX711 was reset ~50x a second with a log line each time (7433 in 2 min on the
+    // bench); that starved loop(), so the servo's closing sweep moved in visible jerks.
     if (++_junk >= 3) {
       _junk = 0;
-      _recoveries++;
-      LOG("ERROR", "HX711 returned nonsense 3x - power-cycling it (recovery #%lu)", (unsigned long)_recoveries);
-      hxReset();
+      if (now - _lastResetMs >= HX711_RESET_GAP_MS) {
+        _lastResetMs = now;
+        _recoveries++;
+        _quietReset = !(_recoveries <= 5 || _recoveries % 30 == 0);
+        if (!_quietReset)
+          LOG("ERROR", "HX711 returned nonsense 3x - power-cycling it (recovery #%lu)", (unsigned long)_recoveries);
+        hxReset();
+        _quietReset = false;
+      }
     }
     _lastSampleMs = now;
     return;
@@ -119,6 +128,22 @@ void LoadCellManager::update() {
       _state = WeightState::STABLE_READING;
     }
     if (isnan(_lastStableG) || fabsf(g - _lastStableG) >= WEIGHT_CHANGE_THRESHOLD_G) _lastStableG = g;
+  }
+  // 0.7 (2026-11-29 bench: the idle scale crept ~1 g/min): pull a slow creep back to the last settled level.
+  if (_track && _stable && !isnan(_lastStableG) && now - _lastTrackMs >= DRIFT_TRACK_EVERY_MS) {
+    _lastTrackMs = now;
+    float d = grams() - _lastStableG;
+    if (fabsf(d) >= 0.05f && fabsf(d) <= DRIFT_TRACK_BAND_G) {
+      _offset += (int32_t)lroundf(d * _factor);     // grams() is back at _lastStableG
+      _trackedG += d;
+      _trackDirty = true;
+    }
+  }
+  if (_trackDirty && now - _lastTrackLogMs >= DRIFT_TRACK_SAVE_MS) {
+    _lastTrackLogMs = now;
+    _trackDirty = false;
+    save();                                           // at most every DRIFT_TRACK_SAVE_MS (flash wear)
+    LOG("LOADCELL", "Drift tracking: %+.1f g removed since boot (zero saved)", _trackedG);
   }
 }
 
@@ -233,7 +258,7 @@ void LoadCellManager::hxReset() {
   _hx.set_gain(_gain == 64 ? HX711_CHANNEL_A_GAIN_64 : HX711_CHANNEL_A_GAIN_128, false);
   _n = 0; _stable = false; _calmSinceMs = 0;
   _lastSampleMs = millis();
-  LOG("LOADCELL", "HX711 power-cycled (PD_SCK high 2 ms, then low)");
+  if (!_quietReset) LOG("LOADCELL", "HX711 power-cycled (PD_SCK high 2 ms, then low)");
 }
 
 void LoadCellManager::rawLog(uint8_t n) {

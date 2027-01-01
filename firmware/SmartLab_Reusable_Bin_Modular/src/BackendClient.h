@@ -35,6 +35,7 @@ struct HeartbeatInfo {
   bool hx711, calibrated, pn532, lcd, reedFitted, servoCalibrated, servoLocked;
   int lidState;               // 0 unknown, 1 open, 2 closed
   const char *rfidStatus, *mode, *fault;
+  float weightG;              // 0.9: settled grams now (NAN = not settled); the portal compares it with the records
 };
 
 class BackendClient {
@@ -44,7 +45,7 @@ class BackendClient {
   CompleteReply returnDone(const String &uid, bool lidOpened, bool lidClosed,
                            float beforeG, float afterG, const String &extraJson);
   BinCommand nextCommand();
-  void commandStatus(long id, const char *status, const char *step, const char *message);
+  void commandStatus(long id, const char *status, const char *step, const char *message, const char *uid = nullptr);
   // Checkout by weight: the bin weighed before and after (the portal decides).
   CompleteReply checkoutDone(long commandId, bool lidOpened, bool lidClosed, float beforeG, float afterG);
   // A settled change nobody requested (staff are alerted).

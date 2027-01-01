@@ -101,8 +101,6 @@ export function Headcount() {
             {r.names.map(n => <li key={n.name + n.entered_at}>{n.name} <span className="text-slate-500">· {n.role.toLowerCase()} · in {relative(new Date(n.entered_at * 1000).toISOString())}</span></li>)}</ul>}
         </div>)}
       </div>}
-      <div className="mt-2"><Notice tone="info">Advisory only: never a reason to skip a search. The door record misses people who
-        followed someone in; cameras miss people out of view and two cameras can see the same person (the larger single count is shown).</Notice></div>
     </section>
   )
 }

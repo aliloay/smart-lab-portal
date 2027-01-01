@@ -4,9 +4,11 @@ import { Boxes, CalendarClock, Plus, Search, TriangleAlert, Wrench } from 'lucid
 import { Asset, Lab, api } from '../lib/api'
 import { useLiveMessages } from '../lib/live'
 import NetworkedEquipment from '../components/NetworkedEquipment'
+import LabPcs from '../components/LabPcs'
 import AddEquipment from '../components/AddEquipment'
 import RobotTwinPanels from '../components/robot/RobotTwinPanel'
 import EnvironmentOverview from '../components/EnvironmentOverview'
+import Share from './Share'
 import { ConsumableBins, ReusableItems } from './Inventory'
 import { assetStatusLabel, assetTone } from '../lib/labels'
 import { fmtDate } from '../lib/time'
@@ -120,8 +122,8 @@ function EquipmentRegister() {
                         ? <span className="inline-flex items-center gap-1 text-warn-soft text-[12.5px]"><TriangleAlert size={13} />{a.open_issues} open</span>
                         : <span className="text-slate-600">—</span>}</td>
                       <td className="td text-right whitespace-nowrap space-x-3">
-                        {a.status === 'AVAILABLE' && <button className="text-xs link" onClick={() => act(() => api.checkoutAsset(a.id))}>Check out</button>}
-                        {a.status === 'CHECKED_OUT' && <button className="text-xs link" onClick={() => act(() => api.returnAsset(a.id))}>Return</button>}
+                        {a.status === 'AVAILABLE' && !a.bin_item && <button className="text-xs link" onClick={() => act(() => api.checkoutAsset(a.id))}>Check out</button>}{/* AUD-21: smart-bin items go through the bin */}
+                        {a.status === 'CHECKED_OUT' && !a.bin_item && <button className="text-xs link" onClick={() => act(() => api.returnAsset(a.id))}>Return</button>}
                         <Link to={`/issues/new?lab=${a.lab_id}&asset=${a.id}`} className="text-xs text-slate-300 hover:text-white inline-flex items-center gap-1">
                           <Wrench size={12} />Report</Link>
                       </td>
@@ -186,38 +188,47 @@ function AddAsset({ labs, onClose, onSaved }: { labs: Lab[]; onClose: () => void
 }
 
 // ---------------------------------------------------------------------------
-// The Robotics Lab's four systems, one tab each, plus the full register.
+// The Robotics Lab's five systems, one tab each, plus the full register.
 // ---------------------------------------------------------------------------
-type Tab = 'environment' | 'noncons' | 'consumables' | 'reusables' | 'register'
+type Tab = 'environment' | 'robots' | 'pcs' | 'consumables' | 'reusables' | 'register'
 const TABS: { key: Tab; label: string }[] = [
   { key: 'environment', label: '1 · Physical environment' },
-  { key: 'noncons', label: '2 · Robots & PCs' },
-  { key: 'consumables', label: '3 · Consumables' },
-  { key: 'reusables', label: '4 · Reusables' },
+  { key: 'robots', label: '2 · Robots' },
+  { key: 'pcs', label: '3 · PCs & screens' },
+  { key: 'consumables', label: '4 · Consumables' },
+  { key: 'reusables', label: '5 · Reusables' },
   { key: 'register', label: 'Equipment register' },
 ]
+// Addresses from before 2026-11-25 (bookmarks, stored notifications).
+const OLD: Record<string, Tab> = { noncons: 'robots', share: 'pcs' }
 
 export default function Equipment() {
   const [params, setParams] = useSearchParams()
-  const tab = (TABS.some(t => t.key === params.get('tab')) ? params.get('tab') : 'environment') as Tab
+  const asked = OLD[params.get('tab') ?? ''] ?? params.get('tab')
+  const tab = (TABS.some(t => t.key === asked) ? asked : 'environment') as Tab
   const [adding, setAdding] = useState(false)
   const [version, setVersion] = useState(0)        // remounts the shown system after an addition
-  // Robots & PCs stays mounted (hidden) once opened (2026-10-21, owner: "very slow, freezes"): starting a
+  // Robots stays mounted (hidden) once opened (2026-10-21, owner: "very slow, freezes"): starting a
   // robot's 3D view costs ~1 s of the main thread (WebGL context, model, shaders - profiled), and leaving the
   // tab threw both views away, so every return paid it again. Hidden, the views draw nothing (off screen).
-  const [robotsOpened, setRobotsOpened] = useState(tab === 'noncons')
-  useEffect(() => { if (tab === 'noncons') setRobotsOpened(true) }, [tab])
+  // PCs stays mounted too, as before the two were separate tabs; only its shared picture stops when hidden.
+  const [opened, setOpened] = useState<Partial<Record<Tab, boolean>>>({ [tab]: true })
+  useEffect(() => { setOpened(o => o[tab] ? o : { ...o, [tab]: true }) }, [tab])
   return (
     <div className="space-y-5">
       <PageHeader eyebrow="Robotics Lab" title="Equipment"
-        sub="The lab's four systems: environment, robots & PCs, consumables and reusables."
+        sub="The lab's five systems: environment, robots, PCs, consumables and reusables."
         actions={<button className="btn-primary" onClick={() => setAdding(true)}><Plus size={16} />Add equipment</button>} />
       {adding && <AddEquipment onClose={() => setAdding(false)}
         onSaved={t => { setAdding(false); setParams({ tab: t }, { replace: true }); setVersion(v => v + 1) }} />}
-      <Tabs id="equipment" tabs={TABS} value={tab} onChange={k => setParams({ tab: k }, { replace: true })} />
-      <div key={version} className="contents">
+      <Tabs id="equipment" tabs={TABS.filter(t => t.key !== 'register')} value={tab} onChange={k => setParams({ tab: k }, { replace: true })} />
+      <div key={version} className="space-y-5 pt-5">
       {tab === 'environment' && <EnvironmentOverview />}
-      {robotsOpened && <div className={tab === 'noncons' ? 'space-y-5' : 'hidden'}><RobotTwinPanels /><NetworkedEquipment /></div>}
+      {opened.robots && <div className={tab === 'robots' ? 'space-y-5' : 'hidden'}><RobotTwinPanels /></div>}
+      {opened.pcs && <div className={tab === 'pcs' ? 'space-y-5' : 'hidden'}>
+        <LabPcs />
+        <NetworkedEquipment />
+        {tab === 'pcs' && <Share embedded />}</div>}
       {tab === 'consumables' && <ConsumableBins />}
       {tab === 'reusables' && <ReusableItems />}
       {tab === 'register' && <EquipmentRegister />}

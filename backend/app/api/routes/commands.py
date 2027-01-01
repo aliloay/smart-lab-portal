@@ -310,6 +310,9 @@ def report_progress(command_id: int, req: ProgressReport, db: Session = Depends(
                             entity_type="user", entity_id=str(target.id),
                             detail={"uid": req.uid, "command_id": c.id,
                                     "device": device.device_uid}))
+        if c.command == "ENROLL_TAG" and req.status == "DONE":    # reusable bin: the scanned tag -> the item
+            from app.api.routes.reusable import enroll_tag_done   # local import: no route-module cycle
+            enroll_tag_done(db, c, req.uid or "", device)
     cmds.publish_later(db, c)
     db.commit()
     cmds.flush_published(db)

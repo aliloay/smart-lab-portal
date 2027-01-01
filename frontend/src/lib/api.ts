@@ -1762,6 +1762,17 @@ export const api = {
   setItemMass: (assetId: number, unit_mass_g: number | null) =>
     request<{ asset_id: number; unit_mass_g: number | null }>(
       `/reusable/assets/${assetId}/mass`, { method: 'PUT', body: JSON.stringify({ unit_mass_g }) }),
+  binReconcile: (labId: number) => request<{ weight_g: number | null; expected_g: number; missing_g: number | null;
+    extra_g: number | null; unknown_mass: string[]; online: boolean;
+    out_by_weight: { asset_id: number; asset_tag: string; name: string; mass_g: number | null }[];
+    candidates: { asset_id: number; asset_tag: string; name: string; mass_g: number }[] }>(`/reusable/reconcile?lab_id=${labId}`,
+    { cache: 'no-store' }),            // AUD-20: live numbers, never the 1 s shared read
+  enrollBinTag: (assetId: number) =>
+    post<DeviceCommand & { message: string }>(`/reusable/assets/${assetId}/enroll-tag`, {}),
+  removeBinItem: (assetId: number) =>
+    post<{ asset_id: number; asset_tag: string; status: string }>(`/reusable/assets/${assetId}/remove`, {}),
+  tareReusableBin: (labId: number) =>
+    post<DeviceCommand & { message: string }>('/reusable/tare', { lab_id: labId }),
   lastUnknownTag: () => request<{ nfc_uid: string; device_uid: string; at: string } | null>('/reusable/last-unknown'),
   assignTag: (assetId: number, nfc_uid: string | null) =>
     request<{ asset_id: number; asset_tag: string; nfc_uid: string | null }>(
@@ -1867,8 +1878,8 @@ export const api = {
   createAsset: (a: { asset_tag: string; name: string; category: string; lab_id: number;
                      notes?: string; serial_number?: string | null;
                      next_maintenance_at?: string | null; bin_item?: boolean }) => post<Asset>('/assets', a),
-  assets: (labId?: number, due?: boolean) =>
-    request<Asset[]>(`/assets${qs({ lab_id: labId, due: due || undefined })}`),
+  assets: (labId?: number, due?: boolean, fresh = false) =>
+    request<Asset[]>(`/assets${qs({ lab_id: labId, due: due || undefined })}`, fresh ? { cache: 'no-store' } : undefined),
   asset: (id: number) => request<AssetDetail>(`/assets/${id}`),
   updateAsset: (id: number, body: { status?: string; notes?: string; name?: string;
                                     category?: string; serial_number?: string | null;

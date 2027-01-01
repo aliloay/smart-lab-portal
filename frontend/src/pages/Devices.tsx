@@ -50,7 +50,8 @@ export default function Devices() {
   const byLab = useMemo(() => {
     const m = new Map<number, Device[]>()
     // Simulations are not lab devices: they stay recorded but are not listed here.
-    ;(devices ?? []).filter(d => !(d.component_state as { demo?: boolean } | null)?.demo)
+    // 2026-12-17 (owner): lab PCs are listed under Equipment > PCs & screens, not here
+    ;(devices ?? []).filter(d => !(d.component_state as { demo?: boolean } | null)?.demo && d.device_type !== 'PC')
       .forEach(d => m.set(d.lab_id, [...(m.get(d.lab_id) ?? []), d]))
     return [...m.entries()]
   }, [devices])

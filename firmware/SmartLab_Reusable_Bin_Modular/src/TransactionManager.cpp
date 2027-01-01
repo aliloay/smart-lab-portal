@@ -21,6 +21,8 @@ const char *binStateName(BinState s) {
 
 void TransactionManager::go(BinState s) {
   if (s == _state) return;
+  // AUD-04: a change still pending from a cycle belongs to that cycle (already weighed), not to "nobody asked".
+  if (s == BinState::IDLE) _p.scale.takeChange(nullptr, nullptr);
   LOG("TRANSACTION", "%s -> %s", binStateName(_state), binStateName(s));
   _state = s;
   _enteredMs = millis();
@@ -51,6 +53,9 @@ void TransactionManager::update() {
   if (_p.wifi.connected()) f.clear(FAULT_WIFI_DOWN); else f.set(FAULT_WIFI_DOWN);
   if (_p.lid.state() != LidState::LID_UNKNOWN) f.clear(FAULT_REED_UNKNOWN);
   if (_p.scale.available()) f.clear(FAULT_HX711_UNAVAILABLE); else f.set(FAULT_HX711_UNAVAILABLE);
+  // 0.7: drift tracking only when nobody can be changing the contents: idle, lid closed, a while after a cycle.
+  _p.scale.setDriftTracking(_state == BinState::IDLE && _p.lid.state() == LidState::LID_CLOSED &&
+                            el >= UNEXPLAINED_QUIET_MS);
 
   switch (_state) {
     case BinState::IDLE:
@@ -181,7 +186,10 @@ void TransactionManager::update() {
 
     case BinState::TRANSACTION_VERIFIED:
     case BinState::TRANSACTION_FAILED:
-      if (el >= LCD_MESSAGE_MS) go(BinState::IDLE);
+      if (el >= LCD_MESSAGE_MS) {
+        go(BinState::IDLE);
+        _lastHeartbeatMs = millis() - HEARTBEAT_MS + 3000;   // 0.9: new weight to the portal ~3 s after a cycle
+      }
       break;
 
     default: break;
@@ -209,25 +217,76 @@ void TransactionManager::idleTasks() {
   }
   _p.lcd.update();
 
+  // audit AUD-06 (2026-11-30): the reader is checked every NFC_HEALTH_MS and restarted if it stopped answering.
+  _p.nfc.health();
+  if (_p.nfc.available()) f.clear(FAULT_PN532_UNAVAILABLE); else f.set(FAULT_PN532_UNAVAILABLE, "no scans possible");
   NfcScan s;
   if (_p.nfc.poll(&s)) { handleScan(s); return; }
 
   // A settled weight change while idle, not right after a cycle: nobody asked.
+  // audit AUD-04 (2026-11-30): the event used to be taken (and lost) before the state/quiet checks. Now it stays
+  // pending through the quiet period and is reported as soon as the bin is quiet and online.
   WeightState kind; float d;
-  if (_p.scale.takeChange(&kind, &d) && _state == BinState::IDLE &&
-      millis() - _enteredMs >= UNEXPLAINED_QUIET_MS && _p.wifi.connected()) {
+  if (_state == BinState::IDLE && millis() - _enteredMs >= UNEXPLAINED_QUIET_MS && _p.wifi.connected() &&
+      _p.scale.takeChange(&kind, &d)) {
     LOG("TRANSACTION", "Unexplained weight change %+.1f g", d);
     _p.portal.weightChange(d, _p.scale.grams());
   }
 
   if (!_p.wifi.connected()) return;
   uint32_t now = millis();
-  if (now - _lastHeartbeatMs >= HEARTBEAT_MS || _lastHeartbeatMs == 0) heartbeat();
+  // 0.7: never while the servo moves - a heartbeat is a blocking HTTP call that delays the sweep steps.
+  if (_p.servo.idle() && (now - _lastHeartbeatMs >= HEARTBEAT_MS || _lastHeartbeatMs == 0)) heartbeat();
   if (_state == BinState::IDLE && now - _lastPollMs >= COMMAND_POLL_MS) {
     _lastPollMs = now;
     BinCommand c = _p.portal.nextCommand();
     if (_p.portal.reachable()) f.clear(FAULT_BACKEND_DOWN); else f.set(FAULT_BACKEND_DOWN);
     if (!c.present) return;
+    if (c.command == "ENROLL_TAG") {    // 0.8: staff tag an item; the LCD guides, like the door's card enrolment
+      String name = c.assetName.length() ? c.assetName : c.assetTag;
+      _p.portal.commandStatus(c.id, "RUNNING", "WAIT_TAG", "Hold the tag at the bin's reader");
+      _p.lcd.show("SCAN TAG FOR", name.substring(0, 16));
+      LOG("NFC", "Enrolment: waiting %lu s for the tag of %s", (unsigned long)(ENROLL_TAG_TIMEOUT_MS / 1000), name.c_str());
+      NfcScan s;
+      bool got = false;
+      uint32_t t0 = millis();
+      while (millis() - t0 < ENROLL_TAG_TIMEOUT_MS) {
+        if (_p.nfc.poll(&s)) { got = true; break; }
+        _p.scale.update();             // audit AUD-05: no false "HX711 stopped answering" during the wait
+        _p.lid.update();
+        delay(30);
+      }
+      if (got) {
+        LOG("NFC", "Enrolment: tag %s read for %s", s.uid.c_str(), name.c_str());
+        _p.portal.commandStatus(c.id, "DONE", "TAG_READ", "Tag read", s.uid.c_str());
+        _p.lcd.flash("TAG SAVED", name.substring(0, 16));
+      } else {
+        _p.portal.commandStatus(c.id, "FAILED", "NO_TAG", "No tag was held at the reader within 30 s");
+        _p.lcd.flash("NO TAG READ", "Try again");
+      }
+      return;
+    }
+    if (c.command == "TARE") {          // 2026-11-29: staff zero the scale from the portal (bin empty)
+      auto &s = _p.scale;
+      float g = s.grams();
+      if (!s.available() || !s.calibrated()) {
+        _p.portal.commandStatus(c.id, "FAILED", "NO_SCALE", "The bin's scale is not answering or not calibrated");
+      } else if (!s.stable() || isnan(g)) {
+        _p.portal.commandStatus(c.id, "FAILED", "NOT_STILL", "The reading is not settled - keep the bin still and try again");
+      } else if (fabsf(g) > PORTAL_TARE_MAX_G) {
+        char m[96];
+        snprintf(m, sizeof m, "%.0f g on the scale - empty the bin first (limit %.0f g)", g, PORTAL_TARE_MAX_G);
+        _p.portal.commandStatus(c.id, "FAILED", "NOT_EMPTY", m);
+      } else {
+        _p.lcd.show("ZEROING SCALE", "Do not touch");
+        bool ok = s.tare();
+        LOG("LOADCELL", "Portal tare: %s (was %.1f g)", ok ? "zeroed" : "failed", g);
+        _p.portal.commandStatus(c.id, ok ? "DONE" : "FAILED", ok ? "ZEROED" : "TARE_FAILED",
+                                ok ? "Scale zeroed" : "The scale did not give a steady reading");
+        _p.lcd.flash(ok ? "SCALE ZEROED" : "ZERO FAILED", "");
+      }
+      return;
+    }
     if (c.command != "OPEN_LID") {
       _p.portal.commandStatus(c.id, "FAILED", "UNKNOWN_COMMAND", "Not a bin request");
       return;
@@ -338,7 +397,8 @@ void TransactionManager::heartbeat() {
   HeartbeatInfo h{_p.scale.available(), _p.scale.calibrated(), _p.nfc.available(), _p.lcd.available(),
                   _p.lid.fitted(), _p.servo.calibrated(), _p.servo.lockedOut(),
                   _p.lid.state() == LidState::LID_OPEN ? 1 : _p.lid.state() == LidState::LID_CLOSED ? 2 : 0,
-                  rfidStatusName(_p.rfid.status()), "FULL_SYSTEM_MODE", _p.faults.firstName()};
+                  rfidStatusName(_p.rfid.status()), "FULL_SYSTEM_MODE", _p.faults.firstName(),
+                  _p.scale.stableGrams()};
   bool ok = _p.portal.heartbeat(h);
   if (ok) _p.faults.clear(FAULT_BACKEND_DOWN); else _p.faults.set(FAULT_BACKEND_DOWN);
 }

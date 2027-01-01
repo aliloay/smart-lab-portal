@@ -50,6 +50,26 @@ bool NFCManager::poll(NfcScan *out) {
   return true;
 }
 
+void NFCManager::health() {
+  if (_pn == nullptr) return;
+  uint32_t now = millis();
+  if (now - _lastHealthMs < NFC_HEALTH_MS) return;
+  _lastHealthMs = now;
+  uint32_t fw = _pn->getFirmwareVersion();
+  if (fw) {
+    if (!_ok) LOG("NFC", "PN532 answering again (firmware %u.%u)", (unsigned)((fw >> 16) & 0xFF), (unsigned)((fw >> 8) & 0xFF));
+    _fw = fw;
+    _ok = true;
+    _pn->SAMConfig();                  // RF settings can be lost while the chip still answers
+    return;
+  }
+  if (_ok) LOG("ERROR", "PN532 stopped answering - restarting its I2C bus");
+  _ok = false;
+  Wire1.end();
+  Wire1.begin(PIN_NFC_SDA, PIN_NFC_SCL, 100000);
+  _pn->begin();
+}
+
 void NFCManager::printStatus() {
   if (_ok) LOG("NFC", "PN532 OK, firmware %u.%u, last UID %s", (unsigned)((_fw >> 16) & 0xFF),
                (unsigned)((_fw >> 8) & 0xFF), _lastUid.length() ? _lastUid.c_str() : "-");

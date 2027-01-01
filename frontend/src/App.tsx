@@ -49,6 +49,7 @@ const Security = lazy(loadSecurity)
 const loadAssetDetail = () => import('./pages/AssetDetail')
 const AssetDetail = lazy(loadAssetDetail)
 const Incidents = lazy(() => import('./pages/Incidents'))
+const Warnings = lazy(() => import('./pages/Warnings'))
 const Reliability = lazy(() => import('./pages/Reliability'))
 const loadAlerts = () => import('./pages/Alerts')
 const Alerts = lazy(loadAlerts)
@@ -93,17 +94,16 @@ registerChunks({
   '/admin/access': loadAccessMonitor, '/admin/devices': loadDevices, '/admin/equipment': loadEquipment,
   '/admin/security': loadSecurity, '/admin/alerts': loadAlerts, '/admin/users': loadUsers, '/admin/settings': loadSettings,
   '/admin/emergency': loadEmergency, '/issues': loadIssueList, '/notifications': loadNotifications, '/profile': loadProfile,
-  '/admin/reports': () => import('./pages/Reports'), '/admin/operations': () => import('./pages/Operations'),
+  '/admin/reports': () => import('./pages/ReportsHub'), '/admin/operations': () => import('./pages/Operations'),
   '/command': () => import('./pages/CommandCenter'), '/robots': () => import('./pages/Robots'),
-  '/admin/incidents': () => import('./pages/Incidents'), '/admin/reliability': () => import('./pages/Reliability'),
+  '/admin/incidents': () => import('./pages/Incidents'), '/admin/warnings': () => import('./pages/Warnings'), '/admin/reliability': () => import('./pages/Reliability'),
   '/admin/health': () => import('./pages/HealthCenter'), '/admin/sensors': () => import('./pages/SensorAnalytics'),
   '/admin/system': () => import('./pages/SystemAnalytics'), '/monitor': () => import('./pages/Monitor'),
+  '/admin/experiments': loadExperiments, '/scan': () => import('./pages/Scan'),
 })
 
 // Charts pull in Recharts; load them only when a chart page is opened.
-const Reports = lazy(() => import('./pages/Reports'))
-const Operations = lazy(() => import('./pages/Operations'))
-const SystemAnalytics = lazy(() => import('./pages/SystemAnalytics'))
+const ReportsHub = lazy(() => import('./pages/ReportsHub'))
 // Command Center and robot pages carry three.js: loaded only when opened.
 const CommandCenter = lazy(() => import('./pages/CommandCenter'))
 const Robots = lazy(() => import('./pages/Robots'))
@@ -140,7 +140,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="*" element={
-          <Navigate to={`/login${loc.pathname !== '/' ? `?next=${encodeURIComponent(loc.pathname)}` : ''}`}
+          <Navigate to={`/login${loc.pathname !== '/' ? `?next=${encodeURIComponent(loc.pathname + loc.search)}` : ''}`}
                     replace />} />
       </Routes>
     )
@@ -199,7 +199,9 @@ export default function App() {
           <Route path="/issues/new" element={<ReportIssue />} />
           <Route path="/issues/:id" element={<IssueDetail />} />
           <Route path="/notifications" element={<Notifications />} />
-          <Route path="/share" element={<Share />} />
+          {/* staff: one place for screens (Lab equipment). A ?t= watch link and the students keep this address. */}
+          <Route path="/share" element={staff && !watchToken ? <Navigate to="/admin/equipment?tab=pcs" replace /> : <Share />} />
+          <Route path="/live" element={<Navigate to={staff ? '/command' : '/'} replace />} />
           <Route path="/profile" element={<Profile />} />
 
           <Route path="/admin/bookings" element={staffOnly(<Reservations />)} />
@@ -213,10 +215,11 @@ export default function App() {
           <Route path="/inventory" element={<Navigate to="/admin/equipment?tab=consumables" replace />} />
           <Route path="/admin/alerts" element={staffOnly(<Alerts />)} />
           <Route path="/admin/incidents" element={staffOnly(<Incidents />)} />
+          <Route path="/admin/warnings" element={staffOnly(<Warnings />)} />{/* 2026-12-17: alerts + incidents in one page */}
           <Route path="/admin/reliability" element={staffOnly(<Chunk><Reliability /></Chunk>)} />
-          <Route path="/admin/reports" element={staffOnly(<Chunk><Reports /></Chunk>)} />
-          <Route path="/admin/operations" element={staffOnly(<Chunk><Operations /></Chunk>)} />
-          <Route path="/admin/system" element={staffOnly(<Chunk><SystemAnalytics /></Chunk>)} />
+          <Route path="/admin/reports" element={staffOnly(<Chunk><ReportsHub /></Chunk>)} />{/* 2026-12-17: graphs for staff; the Reports tab stays admin only (AUD-18) */}
+          <Route path="/admin/operations" element={staffOnly(<Navigate to="/admin/reports?tab=usage" replace />)} />
+          <Route path="/admin/system" element={staffOnly(<Navigate to="/admin/reports" replace />)} />
           <Route path="/admin/health" element={staffOnly(<Chunk><HealthCenter /></Chunk>)} />
           <Route path="/admin/sensors" element={staffOnly(<Chunk><SensorAnalytics /></Chunk>)} />
           <Route path="/demo" element={staffOnly(<Simulation />)} />

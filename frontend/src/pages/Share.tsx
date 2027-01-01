@@ -6,7 +6,8 @@ import { useLiveJpeg } from '../components/ScreenShare'
 import { useLiveMessages } from '../lib/live'
 import { agentProof } from '../lib/master'
 
-export default function Share() {
+export default function Share({ embedded = false }: { embedded?: boolean }) {
+  const H = embedded ? 'h2' : 'h1'
   const [st, setSt] = useState<BroadcastState | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const load = useCallback(() => { api.broadcastStatus().then(setSt).catch(() => {}) }, [])
@@ -37,12 +38,12 @@ export default function Share() {
     <div className="space-y-3">
       <div className="flex items-center gap-2">
         <Cast size={18} className="text-accent-300" />
-        <h1 className="text-white text-xl font-semibold">
-          {st?.active ? `${st.by} is sharing their screen${st.title ? ` - ${st.title}` : ''}` : 'Shared screen'}</h1>
+        <H className="text-white text-xl font-semibold">
+          {st?.active ? `${st.by} is sharing their screen${st.title ? ` - ${st.title}` : ''}` : 'Shared screen'}</H>
         {st?.active && <button className="btn-ghost btn-sm ml-auto" onClick={() => box.current?.requestFullscreen?.()}>
           <Maximize2 size={14} /> Full screen</button>}
       </div>
-      <div ref={box} className="rounded-xl overflow-hidden border border-ink-600 bg-black h-[calc(100vh-260px)] min-h-[320px] grid place-items-center">
+      <div ref={box} className={`rounded-xl overflow-hidden border border-ink-600 bg-black grid place-items-center ${embedded && !st?.active ? "h-32" : "h-[calc(100vh-260px)] min-h-[320px]"}`}>
         {!st ? <span className="text-slate-400">Loading…</span>
           : !st.active ? <span className="text-slate-400">Nothing is being shared right now. This page updates by itself.</span>
           : src ? <img src={src} alt="Shared screen" className={`w-full h-full object-contain ${stale ? 'opacity-60' : ''}`} />

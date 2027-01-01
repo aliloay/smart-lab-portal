@@ -1,10 +1,9 @@
-import { ReactNode, useEffect, useRef, useState } from 'react'
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useNewVersion } from '../lib/freshness'
 import { startJankProbe } from '../lib/jankProbe'
 import { AnimatePresence, m as motion } from 'framer-motion'
 import { ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, Sparkles, UserRound, Wrench, X } from 'lucide-react'
-import DoorStatus from './DoorStatus'
 import { ChatBubble, openChat, useChatAvailable } from './ai'
 import CommandPalette, { openPalette } from './CommandPalette'
 import { AccessSetupBanner } from './AccessSetup'
@@ -19,7 +18,8 @@ import SystemHealth from './SystemHealth'
 import { Avatar } from './ui'
 import { GridBackdrop } from './visual'
 import { Summary, api } from '../lib/api'
-import { BadgeKey, navFor } from '../lib/nav'
+import { BadgeKey, pagesFor } from '../lib/nav'
+import PageTabs from './PageTabs'
 import SideNav, { WIDE } from './SideNav'
 import { isStaff, roleLabel, useAuth } from '../lib/auth'
 import { useDebounced, useLive, useLiveMessages } from '../lib/live'
@@ -73,7 +73,7 @@ function UserMenu() {
         {open && (
           <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }} transition={{ duration: .14 }}
-            className="absolute right-0 mt-2 w-60 card p-2 z-40">
+            className="absolute right-0 mt-2 w-60 card pop p-2 z-40">
             <div className="px-3 py-2">
               <div className="text-sm text-white truncate">{user?.full_name}</div>
               <div className="text-xs text-slate-400 truncate">{user?.email}</div>
@@ -101,6 +101,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { unread } = useLive()
   const loc = useLocation()
   const staff = isStaff(user)
+  const pages = useMemo(() => pagesFor(user?.role), [user?.role])
   const outdated = useNewVersion(loc.pathname)
   useEffect(() => { if (staff) startJankProbe() }, [staff])
 
@@ -171,8 +172,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="mt-auto pt-2">
-          {/* The spare space under the navigation: the door, at a glance. */}
-          <div className={WIDE}><DoorStatus onNavigate={() => setOpen(false)} /></div>
+          {/* 2026-12-17 (owner): the door status box left the sidebar (Labs & bookings and Live Monitoring show it) */}
 
           {/* Phones have no desktop top bar, so the university mark sits here. */}
           <div className="lg:hidden px-5 pb-3">
@@ -210,7 +210,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       {/* phone header */}
       <header className="lg:hidden sticky top-0 z-30 flex items-center gap-3 px-4 h-14
-                         bg-ink-900/95 border-b border-white/[0.07]">
+                         bg-ink-900 border-b border-white/[0.07]">
         <button onClick={() => setOpen(v => !v)} aria-label="Open navigation"
                 className="p-2 -ml-2 text-slate-300 hover:text-white">
           <Menu size={20} />
@@ -243,7 +243,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         {/* desktop top bar */}
         {/* Left: the university. Right: system and account actions. */}
         <div className="hidden lg:flex sticky top-0 z-30 items-center gap-2.5
-                        h-16 px-8 bg-ink-900/90 border-b border-white/[0.07]">
+                        h-16 px-8 bg-ink-900 border-b border-white/[0.07]">
           <div className="mr-auto flex items-center min-w-0">
             <InstitutionLogo strong className="!h-10"
                              textClass="!text-[11px] !tracking-[0.14em] !text-slate-200 whitespace-nowrap" />
@@ -267,6 +267,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               floating Report button. */}
           <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 lg:py-8">
             <AccessSetupBanner />
+            <PageTabs />
             {/*
               The page is keyed on the path and fades in with a CSS keyframe.
 
@@ -287,7 +288,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </main>
         <ChatBubble />
       </div>
-      <CommandPalette staff={staff} pages={navFor(user?.role).flatMap(s => s.items.map(i => ({ to: i.to, label: i.label, section: s.title })))} />
+      <CommandPalette staff={staff} pages={pages} />
       <HazardAlarm />
       <EmergencyMessage />
       <NotificationToasts />

@@ -20,7 +20,9 @@ const SEV = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 } as const
 
 export default function IssueList() {
   const { user } = useAuth()
-  return isStaff(user) ? <MaintenanceQueuePage admin={isAdmin(user)} /> : <MyReports />
+  if (!isStaff(user)) return <MyReports />
+  // 2026-12-17 (owner): the graphs moved to Reports; Maintenance is the queue only
+  return <MaintenanceQueuePage admin={isAdmin(user)} />
 }
 
 // ---------------------------------------------------------------- student

@@ -8,7 +8,7 @@
 | Power | Distribution checks (continuity, fuses, branch voltages, bucks under load) not measured | Hardware test | Fill BRINGUP_LOG Phase 1 |
 | Consumables | Load-cell calibration accuracy, noise and drift not measured | Hardware test | Fill BRINGUP_LOG Phase 3 |
 | Reusables | Bring-up incomplete; servo current and `VERIFY` values unmeasured | Hardware | Finish bench bring-up |
-| FANUC | Twin live-verified once (14 Oct 2026, read-only); J2/J3 coupling not confirmed by pose; controller battery warning DIAG-009 | Hardware | Compare poses with the pendant; replace the battery |
+| FANUC | Twin live-monitored at GIU on 24 Nov 2026 (read-only, ~58 min); J2/J3 coupling not confirmed by pose; controller battery warning DIAG-009 | Hardware | Compare poses with the pendant; replace the battery |
 | Cameras | Two-camera name sharing needs both cameras floor-calibrated | Configuration | Calibrate camera 2 |
 | AR | Not measured on a real phone | Test | Measure latency on a phone |
 | Offline | Formal offline run (internet disconnected, 30 min) not done | Test | Run `tools/offline/offline_check.py` |

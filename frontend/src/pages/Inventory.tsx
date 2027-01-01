@@ -11,8 +11,8 @@
  * defaults.
  */
 import { FormEvent, useCallback, useEffect, useState } from 'react'
-import { Boxes, Nfc, Package, Plus, Scale } from 'lucide-react'
-import { Asset, BinCalibration, BinItem, InventoryBin, InventoryTx, Lab, User, api } from '../lib/api'
+import { Boxes, Nfc, Package, Plus, Scale, Trash2 } from 'lucide-react'
+import { Asset, BinCalibration, BinItem, DeviceCommand, InventoryBin, InventoryTx, Lab, User, api } from '../lib/api'
 import { fmtDateTime, relative } from '../lib/time'
 import { useLiveMessages } from '../lib/live'
 import {
@@ -535,18 +535,23 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
   const [asset, setAsset] = useState('')
   const [picked, setPicked] = useState<number[]>([])
   const [person, setPerson] = useState('')
+  const [who, setWho] = useState('')               // type to find the person (owner 2026-11-29)
   const [note, setNote] = useState('')
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [outByWeight, setOutByWeight] = useState<{ asset_id: number; asset_tag: string; name: string; mass_g: number | null }[]>([])
   const load = useCallback(() => {
-    api.labs().then(ls => Promise.all(ls.map(l => api.binItems(l.id).then(r => r.items).catch(() => []))))
+    api.labs().then(ls => Promise.all(ls.map(l => api.binItems(l.id, true).then(r => r.items).catch(() => []))))   // AUD-20
       .then(all => setItems(all.flat())).catch(() => setItems([]))
+    // Taken out by hand (owner 2026-11-29): the bin's weight says these are not inside.
+    api.labs().then(ls => ls[0] && api.binReconcile(ls[0].id)).then(r => setOutByWeight(r ? r.out_by_weight : []))
+      .catch(() => setOutByWeight([]))
   }, [])
   useEffect(() => { load(); setAsset(''); setPicked([]); setMsg(''); setError('') }, [load, mode])
   // Items come and go at the bin (scans, takes): keep the lists current.
   useEffect(() => { const t = visibleInterval(load, 4000); return () => window.clearInterval(t) }, [load])
-  useLiveMessages(m => { if (m.type === 'staff' || m.type === 'access_event') load() })
+  useLiveMessages(m => { if (m.type === 'staff' || m.type === 'access_event' || m.type === 'reusable_update') load() })
   useEffect(() => { if (mode === 'take') api.users().then(setPeople).catch(() => {}) }, [mode])
   const list = (items ?? []).filter(i => mode === 'take' ? i.status === 'AVAILABLE' : i.status === 'CHECKED_OUT')
   async function go(e: FormEvent) {
@@ -569,8 +574,17 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
         : 'Record that a checked-out item is back when it came back without the bin (bin fault, booking over). Logged as a staff return; the holder is notified. The bin does NOT open: to put the item back through the bin, scan its tag at the bin instead.'}</p>
       {error && <ErrorBanner message={error} />}
       {msg && <p className="text-[12.5px] text-ok-soft">{msg}</p>}
+      {mode === 'return' && outByWeight.length > 0 && <div className="rounded-lg border border-warn/40 p-3 space-y-1.5">
+        <p className="text-[12.5px] text-warn-soft font-semibold">Not in the bin, by weight ({outByWeight.length})</p>
+        <p className="text-[12px] text-slate-400">Taken out without the portal. To put one back: scan its tag at the bin -
+          the lid opens and the weight confirms it.</p>
+        {outByWeight.map(o => <div key={o.asset_id} className="flex gap-3 text-[13px]">
+          <span className="mono text-slate-300 w-40 truncate">{o.asset_tag}</span>
+          <span className="text-white flex-1 truncate">{o.name}</span>
+          <span className="tnum text-slate-400">{o.mass_g != null ? `${o.mass_g.toFixed(1)} g` : ''}</span></div>)}
+      </div>}
       {!list.length ? <p className="text-[12.5px] text-slate-400">
-        {mode === 'take' ? 'No item is available in the bin.' : 'No item is checked out.'}</p> : <>
+        {mode === 'take' ? 'No item is available in the bin.' : 'No item is checked out through the portal.'}</p> : <>
         {mode === 'take' ? <Field label={`Items (${picked.length} ticked)`}>
           <div className="rounded-lg border border-ink-600/70 divide-y divide-ink-600/50">
             {list.map(i => (
@@ -586,11 +600,20 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
             {list.map(i => <option key={i.id} value={i.id}>
               {i.asset_tag} · {i.name}{i.holder ? ` · with ${i.holder}` : ''}</option>)}
           </select></Field>}
-        {mode === 'take' && <Field label="For">
-          <select className="input" required value={person} onChange={e => setPerson(e.target.value)}>
-            <option value="">Choose a person…</option>
-            {people.filter(p => p.is_active !== false).map(p => <option key={p.id} value={p.id}>{p.full_name} · {p.email}</option>)}
-          </select></Field>}
+        {mode === 'take' && (() => {
+          const q = who.trim().toLowerCase()
+          const found = people.filter(p => p.is_active !== false && (!q || `${p.full_name} ${p.email} ${p.role}`.toLowerCase().includes(q)))
+          return <Field label="For">
+            <input className="input mb-2" autoComplete="off" placeholder="Type a name, email or role (student, staff, admin)..."
+              value={who} onChange={e => { setWho(e.target.value); const v = e.target.value.trim().toLowerCase()
+                const m = people.filter(p => p.is_active !== false && v && `${p.full_name} ${p.email} ${p.role}`.toLowerCase().includes(v))
+                if (m.length === 1) setPerson(String(m[0].id)) }} />
+            <select className="input" required value={person} onChange={e => setPerson(e.target.value)}
+              size={Math.min(6, Math.max(2, found.length + 1))}>
+              <option value="">{found.length ? `Choose (${found.length})…` : 'Nobody matches'}</option>
+              {found.slice(0, 50).map(p => <option key={p.id} value={p.id}>{p.full_name} · {p.role.toLowerCase().replace('_', ' ')} · {p.email}</option>)}
+            </select></Field>
+        })()}
         {mode === 'return' && <Field label="Note (optional)">
           <input className="input" maxLength={255} value={note} onChange={e => setNote(e.target.value)}
             placeholder="e.g. lid sensor fault - item put back by hand" /></Field>}
@@ -604,7 +627,14 @@ function StaffBinAction({ mode }: { mode: 'take' | 'return' }) {
 function BinItemList() {
   const [assets, setAssets] = useState<Asset[] | null>(null)
   const [editing, setEditing] = useState<Asset | null>(null)
-  const [adding, setAdding] = useState(false)
+  // null = closed. New bin: { collection: '', kind: '' }; New type: { collection, kind: '' }; Add item: both set.
+  const [adding, setAdding] = useState<{ collection: string; kind: string } | null>(null)
+  async function renameCollection(from: string, items: Asset[]) {
+    const to = window.prompt(`New name for the collection "${from}":`, from)?.trim()
+    if (!to || to === from) return
+    for (const a of items) await api.updateAsset(a.id, { category: to }).catch(e => window.alert(e.message))
+    load()
+  }
   // The bin's load cell checks every return / checkout against this mass.
   async function setMass(a: Asset) {
     const v = window.prompt(`Mass of ${a.asset_tag} in grams (empty = learn it from the next return):`,
@@ -615,41 +645,118 @@ function BinItemList() {
     await api.setItemMass(a.id, g).catch(e => window.alert(e.message))
     load()
   }
+  // Remove (owner 2026-11-29): RETIRED, off the list, tag freed; the item's history stays (nothing is deleted).
+  async function remove(a: Asset) {
+    if (!window.confirm(`Remove ${a.asset_tag} (${a.name}) from the smart bin? Its history is kept and its NFC tag is freed.`)) return
+    await api.removeBinItem(a.id).catch(e => window.alert(e.message))
+    load()
+  }
+  // Weight vs records (owner 2026-11-29): what the bin weighs now, what should be inside, what is likely out.
+  const [rec, setRec] = useState<Awaited<ReturnType<typeof api.binReconcile>> | null>(null)
   // Only what is kept in the smart bin - not fixed lab equipment.
   const load = useCallback(() => {
-    api.assets().then(a => setAssets(a.filter(x => x.bin_item || x.nfc_uid))).catch(() => setAssets([]))
+    api.assets(undefined, undefined, true).then(a => setAssets(a.filter(x => x.bin_item || x.nfc_uid))).catch(() => setAssets([]))   // AUD-20
+    api.labs().then(ls => ls[0] && api.binReconcile(ls[0].id)).then(r => r && setRec(r)).catch(() => {})
   }, [])
+  useEffect(() => { const t = visibleInterval(load, 10000); return () => window.clearInterval(t) }, [load])
+  // Instant (owner 2026-11-29): the bin's reports are pushed over the live socket; refetch at once.
+  useLiveMessages(m => { if (m.type === 'reusable_update' || (m.type === 'staff' && m.kind === 'issue')) load() })
   useEffect(load, [load])
   return (
     <section>
       <SectionTitle icon={<Nfc size={15} />}
         sub="Arduinos, breadboards, microcontrollers... each with an NFC sticker."
-        action={<button className="btn-primary btn-sm" onClick={() => setAdding(true)}><Plus size={14} /> Add bin item</button>}>
+        action={<div className="flex gap-2">
+          <TareReusableButton />
+          <button className="btn-primary btn-sm" onClick={() => setAdding({ collection: '', kind: '' })}><Plus size={14} /> New bin</button></div>}>
         Reusable items (smart bin)</SectionTitle>
+      {rec && rec.weight_g != null && <div className={`card px-4 py-2.5 mb-4 text-[12.5px] ${rec.missing_g ? 'border-warn/40' : ''}`}>
+        <span className="text-slate-300">Bin weighs <b className="text-white tnum">{rec.weight_g.toFixed(1)} g</b> · records say{' '}
+          <span className="tnum">{rec.expected_g.toFixed(1)} g</span> inside</span>
+        {rec.missing_g ? <span className="text-warn-soft"> · about {rec.missing_g.toFixed(1)} g missing{rec.candidates.length
+          ? `: probably ${rec.candidates.map(c => `${c.name} (${c.mass_g.toFixed(0)} g)`).join(' or ')}` : ' (no single item matches)'}.
+          It was taken without the portal - scan its tag at the bin to put it back.</span>
+          : rec.extra_g ? <span className="text-warn-soft"> · {rec.extra_g.toFixed(1)} g more than recorded (something put in by hand?)</span>
+          : <span className="text-ok-soft"> · matches</span>}
+        {rec.unknown_mass.length > 0 && <span className="text-slate-500"> · not weighed yet: {rec.unknown_mass.join(', ')}</span>}
+      </div>}
       {!assets ? <Spinner /> : !assets.length
         ? <EmptyState icon={<Boxes size={18} />} title="No bin items yet"
-            detail="Add the items kept in the smart bin, e.g. ARDUINO-001, BREADBOARD-001." />
-        : <div className="card divide-y divide-ink-600/50">
-            {assets.map(a => (
-              <div key={a.id} className="px-4 py-2.5 flex items-center gap-3 text-[13px]">
-                <span className="mono text-slate-300 w-40 truncate">{a.asset_tag}</span>
-                <span className="text-white flex-1 truncate">{a.name}</span>
-                <span className="text-slate-400 w-28">{a.status.replace('_', ' ').toLowerCase()}</span>
-                <span className={`mono w-40 truncate ${a.nfc_uid ? 'text-slate-200' : 'text-slate-500'}`}>
-                  {a.nfc_uid ?? 'no tag'}</span>
-                <button className="tnum w-24 text-left text-slate-300 hover:text-white" title="Mass on the bin's load cell"
-                  onClick={() => setMass(a)}>
-                  {a.unit_mass_g != null ? `${a.unit_mass_g.toFixed(1)} g` : <span className="text-slate-500">learn on return</span>}</button>
-                <button className="btn-ghost btn-sm" onClick={() => setEditing(a)}>{a.nfc_uid ? 'Change tag' : 'Assign tag'}</button>
+            detail="New bin: a collection in the smart bin (e.g. Engineering), its first type (e.g. Breadboard) and item, each item with an NFC sticker." />
+        : <div className="space-y-6">
+            {groupByCollection(assets).map(([collection, members]) => (
+              <div key={collection} className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-[11px] tracking-[0.18em] uppercase text-accent-soft font-semibold">{collection}</span>
+                  <span className="text-[12px] text-slate-500">{groupByKind(members).length} type{groupByKind(members).length === 1 ? '' : 's'} · {members.length} items</span>
+                  <span className="flex-1 border-t border-ink-600/50" />
+                  <button className="btn-ghost btn-sm" onClick={() => renameCollection(collection, members)}>Rename</button>
+                  <button className="btn-ghost btn-sm" onClick={() => setAdding({ collection, kind: '' })}><Plus size={14} /> New type</button>
+                </div>
+            {groupByKind(members).map(([kind, items]) => (
+              <div key={kind} className="card">
+                <div className="px-4 py-3 flex items-center gap-3 border-b border-ink-600/50">
+                  <Boxes size={15} className="text-slate-400" />
+                  <span className="text-white font-semibold flex-1">{kind}</span>
+                  <span className="text-[12px] text-slate-400">{items.length} item{items.length === 1 ? '' : 's'} ·{' '}
+                    {items.filter(i => i.status === 'AVAILABLE').length} available</span>
+                  <button className="btn-ghost btn-sm" onClick={() => setAdding({ collection, kind })}><Plus size={14} /> Add item</button>
+                </div>
+                <div className="divide-y divide-ink-600/50">
+                  {items.map(a => (
+                    <div key={a.id} className="px-4 py-2.5 flex items-center gap-3 text-[13px]">
+                      <span className="mono text-slate-300 w-40 truncate">{a.asset_tag}</span>
+                      <span className="text-white flex-1 truncate">{a.name}</span>
+                      <span className="text-slate-400 w-28">{a.status.replace('_', ' ').toLowerCase()}</span>
+                      <span className={`mono w-40 truncate ${a.nfc_uid ? 'text-slate-200' : 'text-slate-500'}`}>
+                        {a.nfc_uid ?? 'no tag'}</span>
+                      <button className="tnum w-24 text-left text-slate-300 hover:text-white" title="Mass on the bin's load cell"
+                        onClick={() => setMass(a)}>
+                        {a.unit_mass_g != null ? `${a.unit_mass_g.toFixed(1)} g` : <span className="text-slate-500">learn on return</span>}</button>
+                      <button className="btn-ghost btn-sm" onClick={() => setEditing(a)}>{a.nfc_uid ? 'Change tag' : 'Assign tag'}</button>
+                      <button className="btn-ghost btn-sm text-bad-soft" title="Take this item out of the smart bin (history kept)"
+                        onClick={() => remove(a)}><Trash2 size={14} /></button>
+                    </div>))}
+                </div>
+              </div>))}
               </div>))}
           </div>}
       <Drawer open={!!editing} onClose={() => setEditing(null)} title="NFC tag" subtitle={editing?.asset_tag}>
         {editing && <AssignTag asset={editing} onDone={() => { setEditing(null); load() }} />}
       </Drawer>
-      <Drawer open={adding} onClose={() => setAdding(false)} title="Add bin item">
-        {adding && <AddBinItem onDone={() => { setAdding(false); load() }} />}
+      <Drawer open={adding !== null} onClose={() => setAdding(null)}
+        title={!adding ? '' : adding.kind ? `Add a ${adding.kind.toLowerCase()}` : adding.collection ? `New type in ${adding.collection}` : 'New bin'}
+        subtitle={adding && !adding.collection ? 'A new collection in the same smart bin (e.g. Fashion), with its first type and item.' : undefined}>
+        {adding !== null && <AddBinItem collection={adding.collection} kind={adding.kind} existing={assets ?? []}
+          onDone={() => { setAdding(null); load() }} />}
       </Drawer>
     </section>
+  )
+}
+
+/** Zero the reusable bin's scale (owner 2026-11-29). The bin refuses unless it is empty and still. */
+function TareReusableButton() {
+  const [state, setState] = useState<{ busy: boolean; msg: string; bad: boolean }>({ busy: false, msg: '', bad: false })
+  async function tare() {
+    if (!window.confirm('Is the reusable bin EMPTY and the lid closed? The bin zeroes its scale.')) return
+    setState({ busy: true, msg: 'Asking the bin...', bad: false })
+    try {
+      const labs = await api.labs()
+      let c: DeviceCommand = await api.tareReusableBin(labs[0].id)
+      for (let i = 0; i < 30 && !['DONE', 'FAILED', 'EXPIRED', 'CANCELLED'].includes(c.status); i++) {
+        await new Promise(r => setTimeout(r, 1000))
+        c = await api.deviceCommand(c.id)
+      }
+      const ok = c.status === 'DONE'
+      setState({ busy: false, bad: !ok, msg: ok ? 'Scale zeroed.' : (c.message || `Not zeroed (${c.status.toLowerCase()}).`) })
+    } catch (e) { setState({ busy: false, bad: true, msg: e instanceof Error ? e.message : 'Failed' }) }
+  }
+  return (
+    <span className="flex items-center gap-2">
+      {state.msg && <span className={`text-[12px] ${state.bad ? 'text-bad-soft' : 'text-ok-soft'}`}>{state.msg}</span>}
+      <button className="btn-ghost btn-sm" disabled={state.busy} onClick={tare} title="Zero the bin's scale (bin empty)">
+        <Scale size={14} /> {state.busy ? 'Zeroing...' : 'Tare scale'}</button>
+    </span>
   )
 }
 
@@ -662,6 +769,21 @@ function AssignTag({ asset, onDone }: { asset: Asset; onDone: () => void }) {
     if (last) { setUid(last.nfc_uid); setHint(`Scanned at ${last.device_uid} ${relative(last.at)}.`) }
     else setHint('No unknown tag scanned yet - hold the sticker at the bin reader first.')
   }
+  const [scanning, setScanning] = useState(false)
+  // Guided (owner 2026-11-29, like the door's card enrolment): the bin's LCD says SCAN TAG FOR <item>.
+  async function scanAtBin() {
+    setError(''); setScanning(true); setHint('Look at the bin: hold the tag at its reader when it says SCAN TAG FOR.')
+    try {
+      let c: DeviceCommand = await api.enrollBinTag(asset.id)
+      for (let i = 0; i < 45 && !['DONE', 'FAILED', 'EXPIRED', 'CANCELLED'].includes(c.status); i++) {
+        await new Promise(r => setTimeout(r, 1000))
+        c = await api.deviceCommand(c.id)
+      }
+      if (c.status === 'DONE') { onDone(); return }
+      setError(c.message || `Not saved (${c.status.toLowerCase()}).`); setHint('')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed'); setHint('') }
+    finally { setScanning(false) }
+  }
   async function save(e: FormEvent) {
     e.preventDefault(); setError('')
     try { await api.assignTag(asset.id, uid.trim() || null); onDone() }
@@ -670,28 +792,57 @@ function AssignTag({ asset, onDone }: { asset: Asset; onDone: () => void }) {
   return (
     <form onSubmit={save} className="space-y-3">
       {error && <ErrorBanner message={error} />}
-      <p className="text-[12.5px] text-slate-400">Stick an NTAG213 on {asset.name}, hold it at the smart bin's reader
-        (the bin shows UNKNOWN TAG), then use it here. The tag identifies the item; it authenticates nobody.</p>
+      <p className="text-[12.5px] text-slate-400">Stick an NTAG213 on {asset.name} (not on metal or a circuit board:
+        use a plastic tab). The tag identifies the item; it authenticates nobody.</p>
+      <button type="button" className="btn-primary w-full" disabled={scanning} onClick={scanAtBin}>
+        {scanning ? 'Waiting for the tag at the bin...' : 'Scan at the bin'}</button>
+      <p className="text-[11.5px] text-slate-500">Or type the UID / use the last unknown tag:</p>
       <Field label="Tag UID (hex)"><input className="input mono" value={uid} onChange={e => setUid(e.target.value)}
         placeholder="04A1B2C3D4E5F6" /></Field>
       <button type="button" className="btn-ghost btn-sm" onClick={useLast}>Use last scanned unknown tag</button>
       {hint && <p className="text-[12px] text-slate-400">{hint}</p>}
-      <button className="btn-primary w-full">{uid.trim() ? 'Save tag' : 'Remove tag'}</button>
+      <button className="btn-ghost w-full" disabled={scanning}>{uid.trim() ? 'Save typed tag' : 'Remove tag'}</button>
     </form>
   )
 }
 
-const BIN_CATEGORIES = ['Microcontroller board', 'Breadboard', 'Sensor module', 'Kit', 'Tool', 'Other']
 
-function AddBinItem({ onDone }: { onDone: () => void }) {
+/** 'Breadboard 2' -> 'Breadboard' (same rule as the backend's kind_name): identical items differ only by number. */
+function kindOf(name: string) { return name.replace(/\s*#?\d+$/, '').trim() || name }
+/** Collection = the item's category (e.g. Engineering, Fashion). Older generic categories count as Engineering. */
+const LEGACY_CATEGORIES = new Set(['Microcontroller board', 'Breadboard', 'Sensor module', 'Kit', 'Tool', 'Other', 'board', ''])
+function collectionOf(a: Asset) { return LEGACY_CATEGORIES.has(a.category ?? '') ? 'Engineering' : a.category }
+function groupByCollection(list: Asset[]): [string, Asset[]][] {
+  const m = new Map<string, Asset[]>()
+  for (const a of list) { const k = collectionOf(a); m.set(k, [...(m.get(k) ?? []), a]) }
+  return [...m.entries()].sort((x, y) => x[0].localeCompare(y[0]))
+}
+function groupByKind(list: Asset[]): [string, Asset[]][] {
+  const m = new Map<string, Asset[]>()
+  for (const a of list) { const k = kindOf(a.name); m.set(k, [...(m.get(k) ?? []), a]) }
+  return [...m.entries()].sort((x, y) => x[0].localeCompare(y[0]))
+}
+/** Next code after the highest of the type's codes: RB-BIN-003 -> RB-BIN-004. */
+function nextCode(codes: string[]) {
+  const nums = codes.map(c => c.match(/^(.*?)(\d+)$/)).filter((m): m is RegExpMatchArray => !!m)
+  if (!nums.length) return ''
+  const top = nums.reduce((a, b) => Number(b[2]) > Number(a[2]) ? b : a)
+  return top[1] + String(Number(top[2]) + 1).padStart(top[2].length, '0')
+}
+
+function AddBinItem({ onDone, collection = '', kind = '', existing = [] }:
+  { onDone: () => void; collection?: string; kind?: string; existing?: Asset[] }) {
   const [labs, setLabs] = useState<Lab[]>([])
-  const [f, setF] = useState({ asset_tag: '', name: '', category: BIN_CATEGORIES[0], lab_id: '' })
+  const same = existing.filter(a => kindOf(a.name) === kind && collectionOf(a) === collection)
+  const collections = [...new Set(existing.map(collectionOf))]
+  const [f, setF] = useState({ asset_tag: kind ? nextCode(same.map(a => a.asset_tag)) : '',
+    name: kind ? `${kind} ${same.length + 1}` : '', collection, lab_id: '' })
   const [error, setError] = useState('')
   useEffect(() => { api.labs().then(l => { setLabs(l); if (l[0]) setF(x => ({ ...x, lab_id: String(l[0].id) })) }).catch(() => {}) }, [])
   async function submit(e: FormEvent) {
     e.preventDefault(); setError('')
     try {
-      await api.createAsset({ asset_tag: f.asset_tag.trim().toUpperCase(), name: f.name, category: f.category,
+      await api.createAsset({ asset_tag: f.asset_tag.trim().toUpperCase(), name: f.name.trim(), category: f.collection.trim(),
         lab_id: Number(f.lab_id), bin_item: true })
       onDone()
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed') }
@@ -699,17 +850,19 @@ function AddBinItem({ onDone }: { onDone: () => void }) {
   return (
     <form onSubmit={submit} className="space-y-3">
       {error && <ErrorBanner message={error} />}
-      <Field label="Item code"><input className="input mono" required placeholder="ARDUINO-001" value={f.asset_tag}
+      {!collection && <Field label="Collection (e.g. Engineering, Fashion)">
+        <input className="input" required list="bin-collections" placeholder="Fashion" value={f.collection}
+          onChange={e => setF({ ...f, collection: e.target.value })} />
+        <datalist id="bin-collections">{collections.map(c => <option key={c} value={c} />)}</datalist></Field>}
+      <Field label={kind ? 'Name' : 'Type and number (e.g. ESP32 1, Cotton fabric 1)'}><input className="input" required
+        placeholder="ESP32 1" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
+      <Field label="Item code"><input className="input mono" required placeholder="ESP32-001" value={f.asset_tag}
         onChange={e => setF({ ...f, asset_tag: e.target.value })} /></Field>
-      <Field label="Name"><input className="input" required placeholder="Arduino Uno R3" value={f.name}
-        onChange={e => setF({ ...f, name: e.target.value })} /></Field>
-      <Field label="Type">
-        <select className="input" value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>
-          {BIN_CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></Field>
       <Field label="Laboratory">
         <select className="input" value={f.lab_id} onChange={e => setF({ ...f, lab_id: e.target.value })}>
           {labs.map(l => <option key={l.id} value={l.id}>{l.code} - {l.name}</option>)}</select></Field>
-      <p className="text-[12px] text-slate-400">Then assign its NFC sticker (hold it at the bin's reader).</p>
+      <p className="text-[12px] text-slate-400">Same bin and scale. Then assign its NFC sticker (hold it at the bin's reader);
+        the bin learns its weight on the first return.</p>
       <button className="btn-primary w-full">Add item</button>
     </form>
   )

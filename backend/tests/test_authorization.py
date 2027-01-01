@@ -528,3 +528,20 @@ def test_staff_still_see_everything(client, db, alice, lab, device,
     r = client.get("/api/access-events?limit=50", headers=h)
     assert r.status_code == 200
     assert any(e["user_id"] == alice.id for e in r.json())
+
+
+def test_access_events_take_several_values_per_filter(client, db, staff, alice, bob, lab):
+    """2026-12-17 (owner): e.g. QR valid AND face rejected, for two people at once."""
+    from app.models import AccessEvent, AccessResult, AuthMethod, EventType
+    db.add_all([
+        AccessEvent(lab_id=lab.id, user_id=alice.id, event_type=EventType.QR_VALIDATED, method=AuthMethod.QR, result=AccessResult.GRANTED, message="a"),
+        AccessEvent(lab_id=lab.id, user_id=bob.id, event_type=EventType.FACE_REJECTED, method=AuthMethod.FACE, result=AccessResult.DENIED, message="b"),
+        AccessEvent(lab_id=lab.id, user_id=bob.id, event_type=EventType.DOOR_OPENED, message="c"),
+    ])
+    db.commit()
+    h = auth_headers(client, staff.email)
+    r = client.get("/api/access-events?event_type=QR_VALIDATED&event_type=FACE_REJECTED&limit=50", headers=h)
+    assert r.status_code == 200, r.text
+    assert sorted(e["event_type"] for e in r.json()) == ["FACE_REJECTED", "QR_VALIDATED"]
+    r = client.get(f"/api/access-events?user_id={alice.id}&user_id={bob.id}&method=QR&method=FACE&limit=50", headers=h)
+    assert sorted(e["message"] for e in r.json()) == ["a", "b"]

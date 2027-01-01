@@ -244,6 +244,11 @@ class Camera:
                 if video:
                     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)   # loop a test video
                 continue
+            if read_ms > self.STALE_S * 1000 and not video:
+                # Lab 24 Nov (camera 2's cable pulled): FFmpeg's read timeout (5 s) hands back an OLD buffered frame;
+                # stamped "now" it showed three people again, twice. Not a live picture: dropped, and not proof of life.
+                print(f"[camera] frame after a {read_ms / 1000:.1f} s stall dropped (old buffer)")
+                continue
             last_ok = time.monotonic()
             self._store(frame, read_ms)
             if video:
@@ -716,7 +721,9 @@ class Service:
                         hints.update({f"{role}?": desks for role, desks in ROLE_DESKS.items()})
                         self.labeler.desk_hints(tracks, hints, zpx)
                     self.crosscam.desks = self.linked_desks()
+                    self.crosscam.all_seats = self.seats()
                     notes_cc = self.crosscam.share(tracks, w, h, t0, self.labeler)
+                    self.crosscam.seat_hints(tracks, w, h, t0)
                     try:
                         pv = self.crosscam.peer
                         fresh = pv and self.crosscam.peer_live(t0, 1.0)
@@ -1518,7 +1525,7 @@ def make_app(svc: Service) -> Flask:
         if t_at is None or time.time() - t_at > Camera.STALE_S:
             tracks = []
         view = peer_view(tracks, svc.crosscam.floor if w else None, w or 1, h or 1, time.time(),
-                         svc.linked_desks() if w else None)
+                         svc.linked_desks() if w else None, svc.seats() if w else None)
         view["frame_t"] = t_at
         return jsonify(view)
 
@@ -1654,6 +1661,7 @@ def make_app(svc: Service) -> Flask:
                     o.label = o.name = o.role = o.source = None
                     o.verified = False
             svc.labeler._give(t, k, "operator", how="staff confirmed")
+            t.confirmed_at = time.time()           # a new confirmation starts a new reference look (_doubt_confirmed)
             t.hint = None
             for s in svc.tracks:
                 if s.id == tid and s is not t:

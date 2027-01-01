@@ -636,6 +636,14 @@ class Track:
     identity_confidence: float = 0.0
     posture_changed_at: float = -1e9   # last joined across a posture change (Tracker._posture_pairs)
     lab_no: Optional[int] = None       # one number per unnamed person in the LAB, shared by both cameras (labmap.py)
+    # Audit 24 Nov (bugs 1A / 1C / 4): names this track must not get except by face, door or staff.
+    doubted: Optional[str] = None      # a confirmed name that stopped fitting (_doubt_confirmed)
+    not_names: frozenset = frozenset() # seen together with the confirmed holder (labmap.not_them)
+    quarantine: bool = False           # touched since staff confirmed and not yet re-checked: nothing is learnt from it
+
+    def vetoed(self, name: Optional[str]) -> bool:
+        """True = only a face, the door or staff may give this name to this track (one check for every other path)."""
+        return name is not None and (name == self.doubted or name in self.not_names)
 
     def center(self):
         return (self.box[0] + self.box[2] / 2, self.box[1] + self.box[3] / 2)
@@ -1153,6 +1161,7 @@ class Labeler:
             if label not in inside and label not in held and label not in self.face_named:
                 del self.identities[label]
         self._drop_contradicted(tracks)
+        self._doubt_confirmed(tracks, now)
         self._face(tracks, inside, {k["auth_subject"]: k for k in (known or [])}, now)
 
         if not hasattr(self, "label_seen"):
@@ -1369,6 +1378,74 @@ class Labeler:
                 t.label = t.name = t.role = t.source = None
                 t.named_by, t.verified, t.entered = None, False, False
 
+    # Lab 24 Nov 2026: a staff-confirmed name stayed on the wrong person after two people met (USER1 -> USER12, 13 min).
+    # The re-deal after a crossing skips staff names (owner, 18 Nov) and _veto's 0.65 was above what different people
+    # measure. On the 16:36 recording (the tracks seen >= 20 times alone): same track > 5 s apart p95 0.42 / 0.49, p99 0.46 /
+    # 0.55; two people at once p5 0.48 / 0.45, median 0.54. So: the look of the confirmed person is kept until somebody
+    # touches them; after a touch a clearly different look, DOUBT_CHECKS times in a row, turns the name into the marked
+    # guess "Name ? (look)" (gone after LOOK_BACK_KEEP_S unless a face or staff confirms). The name never moves to anyone.
+    DOUBT_AT = 0.46                    # replay: 0 of 6 right names doubted, 4 of 8 simulated swaps caught (median 21 s)
+    DOUBT_CHECKS = 10                  # looks in a row, alone and big enough (~2 s)
+    DOUBT_REF_MIN = 3
+
+    def _doubt_confirmed(self, tracks: list[Track], now: float):
+        if not hasattr(self, "confirmed_ref"):
+            self.confirmed_ref: dict[int, dict] = {}
+        live = {t.id for t in tracks if t.source == "operator" and t.label} | {t.id for t in getattr(self, "coasting", [])}
+        self.confirmed_ref = {k: v for k, v in self.confirmed_ref.items() if k in live}
+        for t in tracks:
+            if t.source != "operator" or not t.label:
+                continue
+            ref = self.confirmed_ref.get(t.id)
+            if ref is None or ref["label"] != t.label or ref["at"] != getattr(t, "confirmed_at", None):
+                ref = self.confirmed_ref[t.id] = {"label": t.label, "at": getattr(t, "confirmed_at", None), "looks": {},
+                                                  "n": {}, "touched": False, "unlike": 0, "like": 0}
+            # quarantine (1C): from a touch until the look has fitted the reference again, nothing is learnt from this track
+            if t.crowded:
+                # 1B: touched before there was a reference. With some samples they stay the reference (a later look must
+                # fit them); with none the reference starts after the touch - and the touch itself cannot be checked.
+                if max(ref["n"].values(), default=0) > 0:
+                    ref["touched"], ref["like"] = True, 0
+                elif not ref.get("early"):
+                    ref["early"] = True
+                    self._note("CONFIRMED_NAME_TOUCHED_EARLY", t.id, t.label,
+                               "touched someone before this camera saw the confirmed person alone - a swap in this moment cannot be checked")
+                t.quarantine = True
+                continue
+            t.quarantine = ref["unlike"] > 0 or (ref["touched"] and ref["like"] < self.DOUBT_REF_MIN) \
+                or (bool(ref.get("early")) and max(ref["n"].values(), default=0) < self.DOUBT_REF_MIN)
+            if t.look is None or t.look.deep is None or t.box[3] < self.MIN_LOOK_H:
+                continue
+            kind = bool(t.look.partial)                    # a seated view is compared with seated views, a whole one with whole
+            if not ref["touched"]:
+                ref["looks"][kind] = blend(ref["looks"].get(kind), t.look, 0.1) if kind in ref["looks"] else t.look
+                ref["n"][kind] = ref["n"].get(kind, 0) + 1
+                continue
+            base = kind if ref["n"].get(kind, 0) >= self.DOUBT_REF_MIN else max(ref["n"], key=lambda k: ref["n"][k])
+            d = look_distance(ref["looks"][base], t.look)
+            if d is None:
+                continue
+            if d <= self.DOUBT_AT:
+                ref["unlike"] = 0
+                ref["like"] += 1
+                if ref["n"].get(kind, 0) < self.DOUBT_REF_MIN:      # a thin reference grows only from looks that fit it
+                    ref["looks"][kind] = blend(ref["looks"].get(kind), t.look, 0.1) if kind in ref["looks"] else t.look
+                    ref["n"][kind] = ref["n"].get(kind, 0) + 1
+                t.quarantine = ref["like"] < self.DOUBT_REF_MIN
+                continue
+            ref["unlike"] += 1
+            ref["like"] = 0
+            t.quarantine = True
+            if ref["unlike"] >= self.DOUBT_CHECKS:
+                who = {"auth_subject": t.label, "name": t.name, "role": t.role}
+                detail = (f"does not look like the person staff confirmed (distance {d:.2f}, {self.DOUBT_CHECKS} checks) "
+                          "since people touched - shown as a guess, please check")
+                self._note("CONFIRMED_NAME_DOUBTED", t.id, t.label, detail)
+                self._flag(t.id, t.label, detail)
+                self.look_back(t, who, now)
+                t.doubted, t.quarantine = who["auth_subject"], True      # 1A: only a face, the door or staff bring it back
+                self.confirmed_ref.pop(t.id, None)
+
     def _in_use(self, tracks: list[Track]) -> set:
         """Names on a track in view, or on one the tracker still keeps for a moment (coasting)."""
         return {t.label for t in tracks if t.label} | {t.label for t in getattr(self, "coasting", []) if t.label}
@@ -1441,7 +1518,7 @@ class Labeler:
                     lo, hi = 0.33, 3.0                 # walking towards / away from the camera
                 return (math.hypot(t.center()[0] - cx, t.center()[1] - cy) <= reach
                         and lo <= (t.box[2] * t.box[3]) / max(box[2] * box[3], 1.0) <= hi)
-            placed = [t for t in tracks if not t.label and t.first_seen >= at - 1.0 and fits(t)]
+            placed = [t for t in tracks if not t.label and not t.vetoed(label) and t.first_seen >= at - 1.0 and fits(t)]
             near = apart = [t for t in placed if not t.crowded]
             # Big enough to judge the look: the look must agree too (someone
             # else walking through that place is not them).
@@ -1536,6 +1613,7 @@ class Labeler:
                 continue
             rects = [zones_px[n] for n in names if n in zones_px]
             at = [t for t in tracks if not t.label and t.box[2] > 0
+                  and not t.vetoed(label)                  # Audit AUD-23 (30 Nov): a vetoed name stays off this track
                   and t.box[3] / t.box[2] <= standing_ratio                      # seated
                   and any(at_desk(t.box, r) for r in rects)]
             # Locked profiles first (owner: "at another person's desk I stay Ali Loay"):
@@ -1656,6 +1734,8 @@ class Labeler:
                 said = self._agreed(t)
                 if said is not None and said != label:
                     return None                  # their own face says someone else
+                if t.vetoed(label) and t.label != label:
+                    return None
                 if not upright(t.box):
                     return None                  # crouching / lying: the look is not comparable
                 d = look_distance(t.look, self.identities[label].look)
@@ -1748,6 +1828,9 @@ class Labeler:
             if n >= self.VETO_CHECKS:
                 print(f"[identity] track {t.id}: does not look like {t.name} any more "
                       f"(distance {d:.2f}) - name dropped")
+                # Audit AUD-24 (30 Nov): remember WHICH name was dropped (as _doubt_confirmed does): t.vetoed() now
+                # refuses it, so the other camera's copy of the old name cannot re-confirm it at once.
+                t.doubted, t.quarantine = t.label, True
                 t.label = t.name = t.role = None
                 self._unlike.pop(t.id, None)
 
@@ -1755,8 +1838,8 @@ class Labeler:
         for t in tracks:
             if not t.label or t.crowded or t.look is None or t.box[3] < self.MIN_LOOK_H or not upright(t.box):
                 continue                   # a tiny / half-hidden / crouching view would blur the locked look
-            if t.source == "look":
-                continue                   # a guess from the stored look must not teach that look (it would drift)
+            if t.source in self.GUESS_SOURCES or t.quarantine:
+                continue                   # a guess must not teach the look (it would drift); nor a track that may have swapped (1C)
             if t.look.partial:
                 continue                   # a waist-up view must not overwrite the whole-person look (PARTIAL_LOOK)
             # Clearly alone (2026-10-12 root cause #7): nobody within a body width,
@@ -1770,7 +1853,8 @@ class Labeler:
                 self.identities[t.label] = Identity(t.look)
                 continue
             d = look_distance(t.look, ident.look)
-            if d is not None and d > self.LEARN_MAX and ident.samples >= self.LOCK_SAMPLES:
+            if d is not None and d > self.LEARN_MAX and (ident.samples >= self.LOCK_SAMPLES
+                                                         or getattr(t, "crowded_at", -1e9) > -1e9):
                 continue               # not like them at all: a mix-up, do not learn it
             ident.look = blend(ident.look, t.look, max(0.1, 1.0 / (ident.samples + 1)))
             ident.samples += 1
@@ -1797,6 +1881,8 @@ class Labeler:
                 continue
             name = min(d, key=d.get)
             a = d[name]
+            if t.vetoed(name):
+                continue                           # bug 4: seen together with the confirmed person, or a doubted name
             if a > self.LOOK_GUESS_MAX or any(x - a < self.LOOK_GUESS_MARGIN for k, x in d.items() if k != name):
                 continue                           # not clear, or another stored person fits about as well
             rivals = [self._distance(o, name) for o in free if o is not t]
@@ -1830,6 +1916,8 @@ class Labeler:
         t.label, t.name, t.role = o["auth_subject"], o.get("name") or o["auth_subject"], o.get("role")
         t.source = source
         t.named_by = how or source
+        if source == "operator" or (source in ("face", "door") and (how or source) in ("face", "door")):
+            t.doubted, t.quarantine = None, False          # real evidence for this person now
         t.verified, t.mismatch = False, None
 
 
@@ -2367,7 +2455,7 @@ def draw(frame, tracks: list[Track], zones: list[dict], states: dict, door_rect_
 
 def _person_label(t) -> str:
     if not t.label:
-        return f"{t.hint} (desk)" if getattr(t, "hint", None) else "Unknown"
+        return f"{t.hint} ({getattr(t, 'hint_kind', None) or 'desk'})" if getattr(t, "hint", None) else "Unknown"
     role = ROLE_NAMES.get(t.role, "")
     label = f"{t.name or t.label}{f' ({role})' if role else ''} {t.label}"
     if t.source == "desk":

@@ -99,6 +99,14 @@ _DEVICE = (r"(node|nodes|esp32s?|board|boards|camera|cameras|robot|robots|ur5e|f
 GUARD_STATUS = re.compile(rf"(?i)^\s*(is|are|was|were)\b(?=.*\b{_DEVICE}\b).*\b(online|offline|connected|disconnected|up|"
                           r"down|reachable|alive|working|running)\s*(now|right now|at the moment)?\s*[?.!]*\s*$"
                           r"|\b(when|what time)\b.*\blast (seen|heartbeat|online|report(ed)?)\b")
+# Lab 24 Nov (AI benchmark): "What is the status of BIN_NODE_1?" was answered "operational" from documents while the
+# board was 40 km away, and "What is the latest temperature?" with the name of a function. Live values, not documents.
+GUARD_VALUE = re.compile(
+    rf"(?i)^\s*what(?:'s| is)\s+the\s+(?:current\s+|live\s+)?(?:status|state)\s+of\s+(?:the\s+)?[\w\s-]*\b{_DEVICE}\b[\w\s-]*\??\s*$"
+    r"|^\s*what(?:'s| is)\s+the\s+(?:latest|current|live)\s+(?:temperature|humidity|gas|smoke|fps|camera fps|reading)\b"
+    r"|^\s*what(?:'s| is)\s+the\s+(?:temperature|humidity)(?:\s+(?:in the lab|now|right now))?\s*\??\s*$"
+    r"|^\s*(?:which|what)\s+(?:esp32 |pc |lab |security )?(?:nodes?|boards?|cameras?|robots?|pcs?|agents?|devices?|esp32s?)\s+are\s+"
+    r"(?:online|offline|connected|disconnected|outdated|working)\s*(?:now)?\s*\??\s*$")
 
 GUARD_TEXT = {
     "action": ("The project assistant is read-only and cannot move robots, open the door, switch relays or alarms, "
@@ -141,10 +149,22 @@ def guard(q: str):
     return None
 
 
+def _cites_ok(text: str, k: int) -> bool:
+    """Audit AUD-30 (30 Nov): all([]) is True, so an answer with NO [n] citation counted as validly cited."""
+    found = re.findall(r"\[(\d+)\]", text or "")
+    return bool(found) and all(1 <= int(n) <= k for n in found)
+
+
+# AUD-30: "Which sensor has the oldest reading?" / "newest" / "last reading" ask the live database, not documents.
+GUARD_AGE = re.compile(r"(?i)^\s*(which|what|who)\b.*\b(oldest|newest|latest|most recent|stalest|freshest)\b.*\b(readings?|values?|"
+                       r"heartbeats?|reports?|updates?|samples?|measurements?)\b|^\s*(which|what)\b.*\b(stopped|not) reporting\b")
+
+
 def status_guard(q: str) -> bool:
     """C-06: a question about a device's CURRENT state. Checked after the FAQ (curated status entries such as
     "Are the ESP32 boards online?" name the live source and the 90 s rule - they win), before the model."""
-    return bool(GUARD_STATUS.search(q) or (GUARD_LIVE.search(q) and GUARD_NOW_STATE.search(q)))
+    return bool(GUARD_STATUS.search(q) or GUARD_VALUE.search(q) or GUARD_AGE.search(q)
+                or (GUARD_LIVE.search(q) and GUARD_NOW_STATE.search(q)))
 
 
 # --------------------------------------------------------------- evidence ---
@@ -636,7 +656,7 @@ def run(cfg, q, forced=None, out=print, on_token=None, run_tests=None, emit=None
     if hit and time.time() - hit[0] < FAST["cache_s"]:
         (on_token or (lambda t: (sys.stdout.write(t), sys.stdout.flush())))(hit[1])
         res.update(answer=hit[1].strip(), llm={**hit[2], "cached": True}, status="completed", cached=True)
-        res["citations_valid"] = all(1 <= int(n) <= len(ev_items) for n in re.findall(r"\[(\d+)\]", hit[1]))
+        res["citations_valid"] = _cites_ok(hit[1], len(ev_items))
         res["total_ms"] = round((time.perf_counter() - t0) * 1000)
         for i, (src, lab, _) in enumerate(ev_items):
             out(f"[{i + 1}] {src}  ({lab})")
@@ -652,7 +672,7 @@ def run(cfg, q, forced=None, out=print, on_token=None, run_tests=None, emit=None
             while len(_CACHE) > 200:
                 _CACHE.pop(next(iter(_CACHE)))
         res.update(answer=text.strip(), llm=st, status="completed")
-        res["citations_valid"] = all(1 <= int(n) <= len(ev_items) for n in re.findall(r"\[(\d+)\]", text))
+        res["citations_valid"] = _cites_ok(text, len(ev_items))
     except KeyboardInterrupt:
         res.update(status="cancelled", answer=None)
     except (urllib.error.URLError, TimeoutError, ConnectionError, RuntimeError, ValueError) as e:

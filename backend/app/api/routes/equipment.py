@@ -757,7 +757,10 @@ def clear_message(device_id: int, db: Session = Depends(get_db), staff: User = D
 # (= the PC was unreachable). App names are KEYS: the agent maps each key to a program it has
 # configured itself, so the portal can never start an arbitrary program.
 PC_ACTION = "PC_ACTION"
-PC_APPS = ("proteus", "matlab", "arduino_ide", "vscode", "browser", "notepad", "tia_portal", "polyscope_sim")
+# Audit AUD-28 (30 Nov): only keys the PC agent can start (tools/pc_agent/pc_agent.py DEFAULT_APPS). "tia_portal" and
+# "polyscope_sim" were offered but no agent knew them (TIA's path depends on the version; URSim runs in a VM): add them
+# here AND in that PC's pc_apps.json together once a lab PC has them.
+PC_APPS = ("proteus", "matlab", "arduino_ide", "vscode", "browser", "notepad")
 PC_ACTIONS = {"open_app": "staff", "close_app": "staff", "lock": "staff",
               "logoff": "admin", "restart": "admin", "shutdown": "admin"}
 _DISRUPTIVE = ("close_app", "logoff", "restart", "shutdown")    # may lose unsaved work: confirmation
@@ -974,7 +977,7 @@ def share_ask(req: ShareAsk, db: Session = Depends(get_db), user: User = Depends
     db.add(AuditLog(actor_user_id=user.id, action="SHARE_REQUESTED", entity_type="device", entity_id=str(d.id),
                     detail={"device": d.device_uid, "request": r["id"]}))
     notify(db, _admin_ids(db), "SHARE_REQUEST", f"{user.full_name} asks to share {d.name}'s screen",
-           body="Accept or reject on Lab equipment - Robots & PCs.", link="/admin/equipment?tab=noncons",
+           body="Accept or reject on Lab equipment - PCs & screens.", link="/admin/equipment?tab=pcs",
            severity="warning")
     db.commit()
     _share_changed()
