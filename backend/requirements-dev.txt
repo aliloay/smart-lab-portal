@@ -1,0 +1,3 @@
+# Test-only dependencies. OpenCV (the door's QR decoder) is a runtime
+# dependency now - see requirements.txt - so the QR tests need nothing extra.
+-r requirements.txt

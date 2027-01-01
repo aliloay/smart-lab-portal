@@ -1,0 +1,216 @@
+{
+  "id": "kGJmLTC5T0fuQvQN",
+  "name": "Smart Lab 01 - Booking confirmation briefing",
+  "active": false,
+  "nodes": [
+    {
+      "id": "05fa310b-4eb1-5c75-a792-95a01b4d3112",
+      "name": "Booking Confirmed Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        112,
+        304
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smartlab-booking-confirmed",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "webhookId": "28c40c02-1489-57f7-af8a-d6227c363198",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "MVhUQdHGHhnhjqcA",
+          "name": "Smart Lab webhook token"
+        }
+      }
+    },
+    {
+      "id": "b05d867c-a7a5-5cce-a256-933c664e656a",
+      "name": "Get Booking Readiness",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        304,
+        304
+      ],
+      "parameters": {
+        "url": "=http://backend:8000/api/automation/bookings/{{ $json.body.object.id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1V0PfllJdkPmPubj",
+          "name": "Smart Lab automation key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "67cd6261-3d36-53df-a0b0-2540889c13c9",
+      "name": "Lab Needs Heads-up?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        512,
+        304
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.readiness.level }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              },
+              "rightValue": "ok",
+              "id": "2fa26204-0108-4d95-bf62-87c46f3e451d"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b6e495ae-fdae-555c-a493-585735107c59",
+      "name": "Send Briefing To Student",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        704,
+        304
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/api/automation/notify",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ audience: \"user\", user_id: $json.user_id, kind: \"BOOKING_BRIEFING\", title: \"Before your \" + $json.lab_code + \" session\", body: [...$json.readiness.warnings, ...$json.readiness.notes].join(\" \").slice(0, 490), link: $json.link, severity: $json.readiness.level === \"warning\" ? \"warning\" : \"info\", booking_id: $json.booking_id, dedupe_key: \"booking-briefing:\" + $json.booking_id }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1V0PfllJdkPmPubj",
+          "name": "Smart Lab automation key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "db68767e-4feb-53d3-abac-2209ae87882f",
+      "name": "Record Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        912,
+        304
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/api/automation/runs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: \"01-booking-confirmation\", status: \"success\", summary: \"Briefing for booking \" + $(\"Get Booking Readiness\").item.json.booking_id, execution_id: $execution.id }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1V0PfllJdkPmPubj",
+          "name": "Smart Lab automation key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "d63b54ff-b2a8-5e5f-a7fa-ad878c1d4086",
+      "name": "Sticky Note d7ce109c",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        112,
+        464
+      ],
+      "parameters": {
+        "content": "## Booking confirmation briefing\nThe portal already confirms the booking. This adds a heads-up only when the lab is not in a normal state (controller offline, critical issue, equipment in maintenance). Readiness is decided by the backend. Never cancels.",
+        "color": 4
+      }
+    }
+  ],
+  "connections": {
+    "Booking Confirmed Event": {
+      "main": [
+        [
+          {
+            "node": "Get Booking Readiness",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Booking Readiness": {
+      "main": [
+        [
+          {
+            "node": "Lab Needs Heads-up?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lab Needs Heads-up?": {
+      "main": [
+        [
+          {
+            "node": "Send Briefing To Student",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Briefing To Student": {
+      "main": [
+        [
+          {
+            "node": "Record Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "errorWorkflow": "SmartLab00ErrHnd"
+  },
+  "tags": []
+}

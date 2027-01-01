@@ -1,0 +1,170 @@
+__pycache__/
+*.py[cod]
+.env
+node_modules/
+dist/
+.venv/
+*.db
+.pytest_cache/
+firmware/**/secrets.h
+# spoken names of people (tools/door_voice/make_voice.py)
+firmware/**/door_voice_private.h
+firmware/**/door_voice_text_private.h
+tools/door_voice/names.local.json
+# face_server.py output: face photos and logs of real people
+dataset/
+portraits/
+dataset_sface/
+face_model_comparison.csv
+firmware/face_server/models/*.onnx
+tools/security_vision/models/*.onnx
+# the camera's RTSP address holds its password
+tools/security_vision/camera.env
+tools/security_vision/camera*.env
+!tools/security_vision/camera*.env.example
+lbph_model.yml
+labels.txt
+recognition_log.csv
+*.tsbuildinfo
+# issue photos uploaded through the portal (local storage backend)
+backend/uploads/
+
+# database backups (pg_dump) never belong in git
+*.dump
+*.backup
+
+# local environment variants (the templates stay tracked)
+.env.*
+!.env.example
+
+# logs and temporary files
+*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+firmware/**/user_photos.h
+firmware/**/user_photos_preview.png
+backups/
+
+# Arduino build output: the binaries contain the devices' keys.
+firmware/**/build/
+
+# Security camera recordings (videos stay on this laptop; never committed)
+tools/security_vision/recordings/
+
+# Robot detector training pictures (stay on this laptop)
+tools/security_vision/dataset/
+
+# Camera view anchors (room picture per camera)
+tools/security_vision/anchors/
+docs/paper_images_private/
+firmware/face_server/wrong_person/
+deploy/tls/*
+!deploy/tls/README.md
+# the CA private key lives OUTSIDE the folder mounted into nginx (2026-10-26)
+deploy/tls-ca/
+tools/robot_monitor/robot.env
+firmware/face_server/dataset_archive/
+
+# n8n.cloud trial export (owner backup, 2026-10-13) - same workflows as automation/n8n/json
+automation/n8n/aliloay-workflows/
+automation/n8n/aliloay-workflows.zip
+
+# PC agent: the PC's own device key
+tools/pc_agent/agent.env
+
+# deploy version stamp (tools/deploy/deploy.py writes it at each deploy)
+backend/app/build_info.json
+
+# Windows 7 offline agent package (installers + wheels, downloaded, not source)
+tools/pc_agent/win7_usb/python/
+tools/pc_agent/win7_usb/wheels/
+tools/pc_agent/win7_usb/ucrt/
+tools/pc_agent/win7_usb/agent/agent.env
+tools/lan_presence/presence_log.jsonl
+tools/pc_agent/SmartLab_PC_agent_Win7_USB.zip
+tools/pc_agent/SmartLab_PC_agent_UPDATE.zip
+# generated copies for the USB package (originals in tools/pc_agent/)
+tools/pc_agent/win7_usb/agent/pc_agent.py
+tools/pc_agent/win7_usb/agent/exam_lockdown.py
+tools/pc_agent/win7_usb/agent/notice.py
+tools/pc_agent/win7_usb/agent/start_pc_agent.bat
+
+# local voice models (downloaded, tools/voice/README.md)
+tools/voice/models/
+tools/voice/voice.env
+tools/llm_bench/bin/
+tools/llm_bench/models/
+tools/llm_bench/results*.jsonl
+tools/opcua/opcua.env
+tools/opcua/*.pem
+tools/opcua/*.der
+.last_build_fingerprint
+
+# personal photos (2026-10-27 audit): never commit
+firmware/tools/ali.jpg.jpg
+firmware/tools/ali2.jpg
+
+# enclosure reference photos (owner) - kept local
+backend/data/asset_refs/*/
+
+# local training environment + data (2026-10-28)
+tools/vision_train/.venv/
+tools/vision_train/data/
+tools/vision_train/runs/
+*.pt
+
+# USB kit (2026-11-03): the device key and the portable Python are never committed
+lab_usb_kit/device.key
+lab_usb_kit/python/
+lab_usb_kit/pc_agent/wheels/
+lab_usb_kit/smartlab-ca.crt
+lab_usb_kit/enroll.key
+
+# --- repository audit 2026-11-09: local tooling, secrets, generated and large artifacts ---
+.vscode/
+.perf-dist-*/
+*.css.bak
+logs/
+# PC install kit: contains enroll.key, site.json and a bundled Python (regenerate with tools/pc_agent/make_kit.py)
+backend/data/pc_agent_bundle/
+# debug captures from e2e probes
+frontend/*.png
+frontend/e2e/_*.mjs
+# CAD: SolidWorks lock files, binaries, build outputs, backups and zips (release STLs are kept)
+~$*
+tools/cad/**/*.zip
+# YOLO training data, raw captures and results (kept locally; see docs/hardware or tools/vision_train/README)
+tools/vision_train/raw/
+tools/vision_train/colab_object/*.zip
+tools/vision_train/colab_object/*_dataset/
+# generated status reports and raw evidence dumps (kept locally)
+# results: metrics and charts are published; weights and training/validation image mosaics stay local
+tools/vision_train/results/**/*.pt
+tools/vision_train/results/**/*.jpg
+tools/vision_train/results/**/train_batch*.png
+tools/vision_train/results/**/val_batch*.png
+tools/vision_train/results/**/drive/
+tools/vision_train/results/**/*.zip
+tools/vision_train/results/**/*.onnx
+# PC install kit: scripts and guides are published; the enrolment key, site settings and bundled runtimes are not
+!lab_usb_kit/
+lab_usb_kit/enroll.key
+lab_usb_kit/site.json
+lab_usb_kit/python/
+lab_usb_kit/pc_agent/
+lab_usb_kit/relay/
+
+# 2026-11-12: local reports with personal paths / host inventory - never public
+docs/reports/laptop-optimization-2026-11-11/
+docs/reports/local-only-*/
+
+# local backups
+*.bak-*
+
+# face server: hashes of device keys it accepts (2026-11-21)
+firmware/face_server/allowed_key_hashes.txt
+
+# Showcase videos stay out of git (people on camera; 15-80 MB each) - audit 23 Nov
+reports/**/*.mp4
