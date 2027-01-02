@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/e1ed5bb6-034e-4f95-a6dc-8014fa8cdffc
 
 ## Contents
 
-[Problem](#the-problem) · [Solution](#the-solution) · [Differentiators](#differentiators) · [Architecture](#system-architecture) · [Hardware](#physical-hardware-four-nodes-plus-the-esp32-cam-at-the-door) · [Access and vision](#access-and-vision-presence-verification) · [Environment](#environment-monitoring) · [Resources](#consumables-and-reusable-equipment) · [AI](#ai-assistants) · [Obsidian](#obsidian-knowledge-base) · [n8n](#n8n-workflow-automation) · [Digital twin](#digital-twin) · [AR](#mobile-augmented-reality) · [PCs](#computer-and-infrastructure-monitoring) · [Portal](#unified-portal) · [Lab results](#measured-in-the-lab-24-november-2026) · [Model comparisons](#how-the-models-were-chosen) · [Local-first](#local-first-operation) · [Requirements](#requirements) · [Install and launch](#installation-and-one-command-launch) · [Configuration](#configuration) · [Firmware](#firmware) · [Testing](#testing-and-validation) · [Security](#security-and-privacy) · [Limitations](#known-limitations) · [Structure](#project-structure) · [Academic context](#academic-context) · [Licence](#licence-and-attribution)
+[Problem](#the-problem) · [Solution](#the-solution) · [Differentiators](#differentiators) · [Architecture](#system-architecture) · [Hardware](#physical-hardware-four-nodes-plus-the-esp32-cam-at-the-door) · [Access and vision](#access-and-vision-presence-verification) · [Environment](#environment-monitoring) · [Resources](#consumables-and-reusable-equipment) · [Emergencies](#emergencies-alerts-and-incidents) · [AI](#ai-assistants) · [Obsidian](#obsidian-knowledge-base) · [n8n](#n8n-workflow-automation) · [Digital twin](#digital-twin) · [AR](#mobile-augmented-reality) · [PCs](#computer-and-infrastructure-monitoring) · [Portal](#unified-portal) · [Lab results](#measured-in-the-lab-24-november-2026) · [Model comparisons](#how-the-models-were-chosen) · [Local-first](#local-first-operation) · [Requirements](#requirements) · [Install and launch](#installation-and-one-command-launch) · [Configuration](#configuration) · [Firmware](#firmware) · [Testing](#testing-and-validation) · [Security](#security-and-privacy) · [Limitations](#known-limitations) · [Structure](#project-structure) · [Academic context](#academic-context) · [Licence](#licence-and-attribution)
 
 ## The problem
 
@@ -45,11 +45,11 @@ One local backend that every device, camera, robot collector and PC agent report
 | Vision-based presence verification | Door sessions cross-checked with YOLO26s person tracks; "person with no door entry" and "more people seen than entered" alerts |
 | Local-first | Core runs on the LAN; AI is local only (Ollama) |
 | Modular hardware | Four ESP32 nodes in printed enclosures, each with its own firmware and API |
-| Knowledge-assisted AI | An agent answers from the Obsidian vault and the code, with sources |
+| Knowledge-assisted AI | Answers about the project come from checked answers and from passages of the project documents, with sources |
 | Workflow automation | 27 n8n workflow exports; the backend decides, n8n schedules and notifies |
-| Read-only digital twin | UR5e mirrored from its own telemetry; robot control code exists but is disabled by configuration (`ROBOT_CONTROL=off`) - monitoring only |
+| Read-only digital twins | UR5e and FANUC ER-4iA mirrored from their own data; robot control code exists but is disabled by configuration (`ROBOT_CONTROL=off`) - monitoring only |
 | Phone AR | Point a phone at equipment and see its live record |
-| Lightweight | One PC with a 4 GB GPU, ESP32 boards, an IP camera and a home-grade router |
+| Lightweight | One PC with a 4 GB GPU, ESP32 boards, two IP cameras and a home-grade router; the parts bought cost about 12,800 EGP (laptop, tablet, one camera and shipping not included) |
 
 Status of every capability: [SYSTEM_FEATURE_MATRIX.md](SYSTEM_FEATURE_MATRIX.md).
 
@@ -58,8 +58,8 @@ Status of every capability: [SYSTEM_FEATURE_MATRIX.md](SYSTEM_FEATURE_MATRIX.md)
 ```mermaid
 flowchart LR
   NODES["4 ESP32 nodes + ESP32-CAM<br/>Master · Environment · Consumables · Reusables"] -- HTTP --> API
-  CAM["IP cameras"] -- RTSP --> VIS["Security vision<br/>YOLO26s · tracking"] -- HTTP --> API
-  ROB["UR5e (read-only)"] -- RTDE --> COL["Robot collector"] -- HTTP --> API
+  CAM["2 IP cameras"] -- RTSP --> VIS["Security vision<br/>YOLO26s · tracking"] -- HTTP --> API
+  ROB["UR5e and FANUC (read-only)"] -- "RTDE / HTTP GET" --> COL["Robot collectors"] -- HTTP --> API
   PCS["Lab PCs (agent)"] -- HTTP --> API
   API["FastAPI · ~360 operations + WebSocket"] --- DB[("PostgreSQL 16")]
   WEB["Portal + phones (HTTPS)"] --> API
@@ -89,7 +89,10 @@ Pinouts from the firmware: [wiring-and-pinouts.md](docs/hardware/wiring-and-pino
 
 1. Factor 1 (QR booking code or NFC card) and factor 2 (fingerprint or face) at the Master Node; the API opens an access session and the lock releases.
 2. The security-vision service tracks people (YOLO26s) and sends tracks with identity **evidence** (own door entry, clear face match, stored look). Detection never names anyone by itself.
-3. The API compares open sessions with what the cameras see and raises **Person in the lab with no door entry**, **More people seen than entered** or **Face does not match the door entry**; PC zones turn "in use" when someone sits there.
+3. Both cameras share one floor map in meters. Two views count as the same person when their floor positions, times and looks agree, so one camera can go on where the other has a blind spot. The portal shows an estimated place (PC desk, robot cell or door) and posture (standing, seated, bending, lying), and the larger of the two counts as the number of people.
+4. The API compares open sessions with what the cameras see and raises **Person in the lab with no door entry**, **More people seen than entered** or **Face does not match the door entry**; PC zones turn "in use" when someone sits there.
+
+The door station was tested on a bench and is not installed at the laboratory entrance yet. Cards with fingerprints work without the network; QR codes and faces are refused when the laptop cannot be reached.
 
 ![Real camera frame: a person seen without a door entry (face blurred, name removed)](docs/media/computer-vision/camera_door_crosscheck_blurred.jpg)
 
@@ -103,13 +106,17 @@ Temperature and humidity every 2.5 s, motion in two zones, smoke/gas by rise abo
 
 Consumables: mass → estimated pieces; low stock → reorder workflow; a withdrawal with nobody inside → a record to check (workflow 16). Reusables: items are grouped in collections and types (e.g. Engineering → Breadboard, ESP32) in one bin; a take is requested in the portal, the lid opens and the **weight decides what was taken** (another or several items are recorded as such, against the person, with an alert); a tag scan opens the lid to return and the weight confirms it; items lifted out by hand are found by the gap between the scale and the records. Tags are enrolled at the bin (the LCD guides), masses are learned from the scale, and the scale zero follows slow drift. Overdue items raise workflow 17. [consumables-node.md](docs/hardware/consumables-node.md) · [reusables-node.md](docs/hardware/reusables-node.md)
 
+## Emergencies, alerts and incidents
+
+An administrator can unlock or lock down the door, show a message, start the evacuation alarm and lock all lab PCs from one page with a second password; the Master Node fetches the door order and carries it out itself. Repeated reports of the same fault are counted in one incident, with the records of other subsystems from the ten minutes before and after beside it. Smoke or flame opens a critical alert on every open page and an n8n escalation.
+
 ## AI assistants
 
 Lab data and Project knowledge (staff), a student assistant, Scan the lab and local voice, all answered by one engine. It reads the live records for questions about now and more than 500 checked answers for "how does it work"; when neither fits, it says so and offers the closest questions. No language model writes these answers; a small local one (Ollama) only writes the summaries of open issues and of the week. Sources have plain names. Assistants cannot act on hardware. They can prepare a booking, a cancellation or a problem report (staff: also mark an alert as seen); nothing changes until the user confirms. [docs/ai/](docs/ai/assistant-overview.md)
 
 ## Obsidian knowledge base
 
-The vault ([`docs/knowledge/obsidian/vault/`](docs/knowledge/obsidian/vault/), 312 notes) is generated from this repository by `tools/knowledge/kb.py` and searched (BM25 + embeddings) by the knowledge agent, which answers with numbered sources.
+The vault ([`docs/knowledge/obsidian/vault/`](docs/knowledge/obsidian/vault/), a copy of 9 November 2026 with the 312 notes that can be published; the working vault on the laptop has grown since) is generated from this repository by `tools/knowledge/kb.py` and searched by words and by meaning (BM25 + embeddings). The assistant asks this search for passages when it has no checked answer, and three n8n workflows serve to keep the index and its health report up to date.
 
 ![Vault graph feeding the knowledge agent](docs/media/obsidian/vault_graph_and_agent.png)
 
@@ -131,7 +138,7 @@ The UR5e is read with `ur_rtde`'s receive interface at 50 Hz; the latest state r
 
 ## Mobile augmented reality
 
-"Scan the lab" decodes printed QR markers on the phone and pins that equipment's live record next to it; people boxes come from the camera service. It needs HTTPS (a secure context) with the local CA trusted on the phone. Measured only in a headless phone-size test so far. [docs/augmented-reality/](docs/augmented-reality/overview.md)
+"Scan the lab" decodes printed QR markers on the phone and pins that equipment's live record next to it; people boxes come from the camera service. It needs HTTPS (a secure context) with the local CA trusted on the phone. It was used with a phone in the laboratory, where the robots, the nodes and the bins were recognised; its speed was measured only in a simulated phone browser. [docs/augmented-reality/](docs/augmented-reality/overview.md)
 
 ![Scan the lab: the UR5e marker decoded and its live record pinned next to it](docs/media/ar/scan_overlay_reconstruction.png)
 
@@ -139,9 +146,11 @@ The UR5e is read with `ur_rtde`'s receive interface at 50 Hz; the latest state r
 
 ## Computer and infrastructure monitoring
 
-A PC agent on each lab PC reports presence and screens; the portal shows a wall of all lab PC screens, can share the admin's screen to every PC ("Share my screen with the students") and supports an exam mode. Device health, heartbeats and backups appear on the system pages. [`tools/pc_agent/`](tools/pc_agent/) · [SMART_LAB_PC_DEPLOYMENT_GUIDE.md](docs/SMART_LAB_PC_DEPLOYMENT_GUIDE.md)
+A PC agent on each lab PC reports presence and screens; the portal shows a wall of all lab PC screens, can share the admin's screen to every PC ("Share my screen with the students") and supports an exam mode, an out-of-order cover, a locked mode and messages on the screen. A shared or viewed screen is announced on the PC. The lab PCs stay on the university network and reach the portal through a small relay on the engineer's PC ([`tools/relay/`](tools/relay/)). Device health, heartbeats and backups appear on the system pages. [`tools/pc_agent/`](tools/pc_agent/) · [SMART_LAB_PC_DEPLOYMENT_GUIDE.md](docs/SMART_LAB_PC_DEPLOYMENT_GUIDE.md)
 
 ## Unified portal
+
+After a welcome page and sign-in, students book laboratories, receive the QR code and report faults; staff approve bookings, enrol cards, fingers and faces, and run inventory and maintenance; administrators also manage accounts, devices and emergencies. Each booking has a trace page with every door event in order. Other software can read the state of the lab through a read-only OPC UA server ([`tools/opcua/`](tools/opcua/)).
 
 In December 2026 the menu was made shorter. Pages that repeated each other were joined (one Reports page with Graphs, Lab usage and Reports tabs and Excel/PDF export; Labs & bookings and Equipment & devices as tabbed pages), and pages used mostly during development (health, sensors, system, reliability, experiments, settings) left the menu. They still open from search (Ctrl+K), and no data or function was removed.
 
@@ -168,7 +177,9 @@ The last visit to the GIU Robotics Lab, with both cameras, both robots and the l
 
 Cable pulls and a router restart were also done on purpose. Two of them found faults (old camera frames after a cable pull, and a UR5e pose shown as fresh for 47 s after the router came back); both were fixed afterwards and tested offline only, because there was no later visit.
 
-On the home bench (21 and 29 November 2026) the door unlocked within 10 ms of a matching second factor, a QR code added about 160 ms for the booking check, the lock was driven locked 0.47 s after power returned, and all five ESP32 nodes reported again within 5.4 s of the router's network being ready (about 31 s after its power returned). A card-reader freeze at every relock was traced to a missing flyback diode on the lock; with a 1N4007 fitted it passed 22 of 22 cycles. Source: [MEASUREMENTS_2026-11-21.md](docs/reports/MEASUREMENTS_2026-11-21.md).
+On the home bench (21 and 29 November 2026) the door controller gave the unlock command within 10 ms of a matching second factor (the travel of the lock itself was not measured), a QR code added about 160 ms for the booking check, the lock was driven locked 0.47 s after power returned, and all five ESP32 nodes reported again within 5.4 s of the router's network being ready (about 31 s after its power returned). A card-reader freeze at every relock was traced to a missing flyback diode on the lock; with a 1N4007 fitted it passed 22 of 22 cycles. Source: [MEASUREMENTS_2026-11-21.md](docs/reports/MEASUREMENTS_2026-11-21.md).
+
+Programs and data for repeating the main measurements: [docs/REPRODUCE.md](docs/REPRODUCE.md).
 
 ## How the models were chosen
 
@@ -176,7 +187,7 @@ Every model in the system was picked by testing it on the lab's own data, on the
 
 ![Person detectors: recall against milliseconds per frame](docs/media/benchmarks/person_detectors_recall_vs_speed.png)
 
-Twelve person detectors on 123 recorded lab frames with 363 people. The larger transformers (RT-DETR-L, RF-DETR Small and Medium) found the most people but took 80 to 113 ms per frame. YOLO26s with an input of 544x960, close to the shape of the 960x540 camera frame, was chosen: recall 0.923, and 0.882 on small people, at 36.4 ms. The tracker settings, the inference engines, the re-identification engine and eight published trackers were compared the same way. [CV_BENCHMARK_2026-10-26.md](docs/CV_BENCHMARK_2026-10-26.md) · [SECURITYCAM_ENGINE_AUDIT_2026-10-13.md](docs/benchmarks/SECURITYCAM_ENGINE_AUDIT_2026-10-13.md) · [REID_GPU_AUDIT_2026-10-13.md](docs/benchmarks/REID_GPU_AUDIT_2026-10-13.md)
+Twelve person detectors on 123 recorded lab frames with 363 people. The larger transformers (RT-DETR-L, RF-DETR Small and Medium) found the most people but took 80 to 113 ms per frame. YOLO26s with an input of 544x960, close to the shape of the 960x540 camera frame, was chosen: recall 0.923, and 0.882 on small people, at 36.4 ms. These pictures also served to choose the model, and detectors helped to propose their boxes. With boxes drawn by hand the recall is 0.774 on the same recordings and 0.711 and 0.659 (two drawings) on later ones; the number of people is within one in all 196 pictures ([boxes, detections and program](docs/benchmarks/person-detection-boxes-2027-01-02/README.md)). The tracker settings, the inference engines, the re-identification engine and eight published trackers were compared the same way. [CV_BENCHMARK_2026-10-26.md](docs/CV_BENCHMARK_2026-10-26.md) · [SECURITYCAM_ENGINE_AUDIT_2026-10-13.md](docs/benchmarks/SECURITYCAM_ENGINE_AUDIT_2026-10-13.md) · [REID_GPU_AUDIT_2026-10-13.md](docs/benchmarks/REID_GPU_AUDIT_2026-10-13.md)
 
 ![Local language models: facts correct against answer time](docs/media/benchmarks/local_llm_accuracy_vs_time.png)
 
@@ -249,7 +260,7 @@ On the boards (30 Dec 2026): Master `portal-1.3`, Environment `env-0.1.1`, Consu
 | Bench, 29 Nov | door 22/22 unlock-relock cycles with 1N4007; reusable bin 104 g reference → 104.0 g, 6/6 weighed take/return |
 | Hardware | see [hardware-validation.md](docs/hardware/hardware-validation.md) |
 
-Details and what could not be tested: [docs/testing/test-results.md](docs/testing/test-results.md).
+How to repeat the measurements: [docs/REPRODUCE.md](docs/REPRODUCE.md). Details and what could not be tested: [docs/testing/test-results.md](docs/testing/test-results.md).
 
 ## Security and privacy
 
@@ -257,7 +268,7 @@ No secrets, face data, unblurred images or database contents are in the reposito
 
 ## Known limitations
 
-Hardware measurements still open (power distribution, FANUC pose check), an offline run with cameras and robots, a real-phone AR measurement and the cross-camera name handoff when feet are hidden. New accounts take their first password from `.env` or a random one; change any older account that still uses a demo password. Full list: [KNOWN_ISSUES.md](KNOWN_ISSUES.md) · status: [PROJECT_STATUS.md](PROJECT_STATUS.md).
+The door station is a bench prototype, and no complete visit from booking to exit has been run in one go. The environment node is not a certified fire or gas detector. The face step has no liveness check. Hardware measurements still open (power distribution, FANUC pose check), an offline run with cameras and robots, a real-phone AR measurement and the cross-camera name handoff when feet are hidden. New accounts take their first password from `.env` or a random one; change any older account that still uses a demo password. Full list: [KNOWN_ISSUES.md](KNOWN_ISSUES.md) · status: [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 Defense framing and the remaining optimisation work: [docs/defense/DEFENSE_BRIEF.md](docs/defense/DEFENSE_BRIEF.md) · [docs/defense/OPTIMIZATION_AND_REMAINING_WORK.md](docs/defense/OPTIMIZATION_AND_REMAINING_WORK.md).
 
